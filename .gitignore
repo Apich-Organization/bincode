@@ -57,3 +57,4 @@ high_res_analysis_*/*
 **/*.xz
 **/*.7z
 scc-report.html
+benches/codec_concurrency_pkg/target/

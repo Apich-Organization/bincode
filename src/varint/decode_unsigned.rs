@@ -121,6 +121,7 @@ where
     }
 }
 
+#[cfg(feature = "alloc")]
 #[inline(never)]
 #[cold]
 fn deserialize_varint_cold_usize<R>(
@@ -374,6 +375,7 @@ pub fn varint_decode_u64<R: Reader>(
     deserialize_varint_cold_u64(read, endian)
 }
 
+#[cfg(feature = "alloc")]
 #[inline(always)]
 pub fn varint_decode_usize<R: Reader>(
     read: &mut R,

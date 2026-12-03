@@ -1,11 +1,23 @@
-//! Raw-bytes decoding for the CBOR format family.
+//! Raw-bytes decoding for the CBOR, CBOR Sequence, and COSE format families.
 //!
-//! Complements `cbor` (single document type) with many more shapes: indefinite
-//! length containers, tags, half/single/double floats, bignums, byte-string vs
-//! array sequences. Under every CBOR option combination we assert limit
-//! monotonicity (a value accepted under a small limit must be accepted under a
-//! larger one) and fixed-point re-encoding.
+//! Complements `cbor` (structured documents) with raw-bytes fuzzing of every
+//! primitive, container, dynamic `CborValue`, CBOR tags, CBOR sequences, and
+//! COSE message/key types under every CBOR option combination.
 #![no_main]
+use bincode_next::cbor::decode_cbor_sequence;
+use bincode_next::cbor::CborTag;
+use bincode_next::cbor::CborValue;
+use bincode_next::cbor::CoseEncrypt;
+use bincode_next::cbor::CoseEncrypt0;
+use bincode_next::cbor::CoseKey;
+use bincode_next::cbor::CoseKeySet;
+use bincode_next::cbor::CoseMac;
+use bincode_next::cbor::CoseMac0;
+use bincode_next::cbor::CoseMessage;
+use bincode_next::cbor::CoseSign;
+use bincode_next::cbor::CoseSign1;
+use bincode_next::cbor::EmbeddedCbor;
+use bincode_next::cbor::SelfDescribedCbor;
 use libfuzzer_sys::fuzz_target;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -17,18 +29,43 @@ use common::Kind;
 use common::Msg;
 
 macro_rules! run {
-    ($rest:expr, $base:expr) => {
+    ($rest:expr, $base:expr) => {{
         check_types!(
             $rest,
             $base,
             true,
             [
-                Vec<u8>, Vec<u32>, Vec<i64>, Vec<u128>, Vec<f64>, Vec<Vec<u8>>, Vec<String>,
-                BTreeMap<String, Vec<i32>>, BTreeSet<Vec<u8>>, Option<Vec<i64>>,
-                Result<Vec<u16>, String>, String, Kind, Msg,
+                Vec<u8>,
+                Vec<u32>,
+                Vec<i64>,
+                Vec<u128>,
+                Vec<f64>,
+                Vec<Vec<u8>>,
+                Vec<String>,
+                BTreeMap<String, Vec<i32>>,
+                BTreeSet<Vec<u8>>,
+                Option<Vec<i64>>,
+                Result<Vec<u16>, String>,
+                String,
+                Kind,
+                Msg,
+                CborValue,
+                CborTag<CborValue>,
+                SelfDescribedCbor<CborValue>,
+                EmbeddedCbor,
+                CoseMessage,
+                CoseSign1,
+                CoseSign,
+                CoseEncrypt0,
+                CoseEncrypt,
+                CoseMac0,
+                CoseMac,
+                CoseKey,
+                CoseKeySet,
             ]
-        )
-    };
+        );
+        let _ = decode_cbor_sequence::<CborValue, _>($rest, $base.with_limit::<65536>());
+    }};
 }
 
 fuzz_target!(|data: &[u8]| {

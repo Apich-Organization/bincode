@@ -9,7 +9,11 @@ use bincode_next::config::Config;
 use bincode_next::Decode;
 use bincode_next::Encode;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::VecDeque;
+use std::net::IpAddr;
+use std::net::SocketAddr;
+use std::time::Duration;
 
 #[derive(
     Debug,
@@ -79,9 +83,16 @@ pub struct Msg {
     pub kind: Kind,
     pub kinds: Vec<Kind>,
     pub map: BTreeMap<u16, Vec<u32>>,
+    pub set: BTreeSet<String>,
     pub dq: VecDeque<u32>,
     pub boxed: Box<[u32]>,
     pub res: Result<u32, String>,
+    pub opt_kind: Option<Box<Kind>>,
+    pub bytes16: [u8; 16],
+    pub big_tup: (u128, i128, bool, char),
+    pub dur: Duration,
+    pub ip: IpAddr,
+    pub sock: SocketAddr,
 }
 
 /// Run `$body` once per entry of the wire-config matrix, with `$cfg` bound to a

@@ -6,6 +6,7 @@
 #![allow(clippy::cast_ptr_alignment)]
 #![allow(clippy::cast_possible_wrap)]
 
+#[cfg(feature = "alloc")]
 use crate::config::CborDeterministicMode;
 use crate::config::Config;
 use crate::enc::write::Writer;
@@ -17,7 +18,7 @@ use crate::error::EncodeError;
 ///
 /// Returns `EncodeError` if the encoding fails.
 #[inline(always)]
-fn encode_header<W: Writer>(
+pub(crate) fn encode_header<W: Writer>(
     writer: &mut W,
     major: u8,
     val: u64,
@@ -25,51 +26,14 @@ fn encode_header<W: Writer>(
     let major_shifted = major << 5;
     if crate::utils::is_likely!(val <= 23) {
         writer.write_u8(major_shifted | val as u8)
-    } else {
-        encode_header_cold(writer, major_shifted, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn encode_header_cold<W: Writer>(
-    writer: &mut W,
-    major_shifted: u8,
-    val: u64,
-) -> Result<(), EncodeError> {
-    if val <= 0xFF {
-        let buf = [major_shifted | 0x18, val as u8];
-        writer.write(&buf)
+    } else if val <= 0xFF {
+        writer.write_u16(u16::from_ne_bytes([major_shifted | 0x18, val as u8]))
     } else if val <= 0xFFFF {
-        let mut buf = [0u8; 3];
-        buf[0] = major_shifted | 0x19;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned((val as u16).to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u16_be(major_shifted | 0x19, val as u16)
     } else if val <= 0xFFFF_FFFF {
-        let mut buf = [0u8; 5];
-        buf[0] = major_shifted | 0x1a;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u32>()
-                .write_unaligned((val as u32).to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u32_be(major_shifted | 0x1a, val as u32)
     } else {
-        let mut buf = [0u8; 9];
-        buf[0] = major_shifted | 0x1b;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u64>()
-                .write_unaligned(val.to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u64_be(major_shifted | 0x1b, val)
     }
 }
 
@@ -99,8 +63,7 @@ pub(crate) fn encode_u8<W: Writer, C: Config>(
     if crate::utils::is_likely!(val <= 23) {
         writer.write_u8(val)
     } else {
-        let buf = [24, val];
-        writer.write(&buf)
+        writer.write_u16(u16::from_ne_bytes([24, val]))
     }
 }
 
@@ -116,30 +79,10 @@ pub(crate) fn encode_u16<W: Writer, C: Config>(
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= 23) {
         writer.write_u8(val as u8)
+    } else if val <= 0xFF {
+        writer.write_u16(u16::from_ne_bytes([24, val as u8]))
     } else {
-        encode_u16_cold(writer, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn encode_u16_cold<W: Writer>(
-    writer: &mut W,
-    val: u16,
-) -> Result<(), EncodeError> {
-    if val <= 0xFF {
-        let buf = [24, val as u8];
-        writer.write(&buf)
-    } else {
-        let mut buf = [0u8; 3];
-        buf[0] = 25;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned(val.to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u16_be(25, val)
     }
 }
 
@@ -155,40 +98,12 @@ pub(crate) fn encode_u32<W: Writer, C: Config>(
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= 23) {
         writer.write_u8(val as u8)
-    } else {
-        encode_u32_cold(writer, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn encode_u32_cold<W: Writer>(
-    writer: &mut W,
-    val: u32,
-) -> Result<(), EncodeError> {
-    if val <= 0xFF {
-        let buf = [24, val as u8];
-        writer.write(&buf)
+    } else if val <= 0xFF {
+        writer.write_u16(u16::from_ne_bytes([24, val as u8]))
     } else if val <= 0xFFFF {
-        let mut buf = [0u8; 3];
-        buf[0] = 25;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned((val as u16).to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u16_be(25, val as u16)
     } else {
-        let mut buf = [0u8; 5];
-        buf[0] = 26;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u32>()
-                .write_unaligned(val.to_be());
-        }
-        writer.write(&buf)
+        writer.write_tag_u32_be(26, val)
     }
 }
 
@@ -202,11 +117,7 @@ pub(crate) fn encode_u64<W: Writer, C: Config>(
     writer: &mut W,
     val: u64,
 ) -> Result<(), EncodeError> {
-    if crate::utils::is_likely!(val <= 23) {
-        writer.write_u8(val as u8)
-    } else {
-        encode_header_cold(writer, 0, val)
-    }
+    encode_header(writer, 0, val)
 }
 
 /// Encode an `i8` value into CBOR.
@@ -226,8 +137,7 @@ pub(crate) fn encode_i8<W: Writer, C: Config>(
         if crate::utils::is_likely!(neg <= 23) {
             writer.write_u8(0x20 | neg)
         } else {
-            let buf = [0x20 | 0x18, neg];
-            writer.write(&buf)
+            writer.write_u16(u16::from_ne_bytes([0x20 | 0x18, neg]))
         }
     }
 }
@@ -248,31 +158,11 @@ pub(crate) fn encode_i16<W: Writer, C: Config>(
         let neg = (-1 - val) as u16;
         if crate::utils::is_likely!(neg <= 23) {
             writer.write_u8(0x20 | (neg as u8))
+        } else if neg <= 0xFF {
+            writer.write_u16(u16::from_ne_bytes([0x20 | 0x18, neg as u8]))
         } else {
-            encode_i16_neg_cold(writer, neg)
+            writer.write_tag_u16_be(0x20 | 0x19, neg)
         }
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn encode_i16_neg_cold<W: Writer>(
-    writer: &mut W,
-    neg: u16,
-) -> Result<(), EncodeError> {
-    if neg <= 0xFF {
-        let buf = [0x20 | 0x18, neg as u8];
-        writer.write(&buf)
-    } else {
-        let mut buf = [0u8; 3];
-        buf[0] = 0x20 | 0x19;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned(neg.to_be());
-        }
-        writer.write(&buf)
     }
 }
 
@@ -292,41 +182,13 @@ pub(crate) fn encode_i32<W: Writer, C: Config>(
         let neg = (-1 - val) as u32;
         if crate::utils::is_likely!(neg <= 23) {
             writer.write_u8(0x20 | (neg as u8))
+        } else if neg <= 0xFF {
+            writer.write_u16(u16::from_ne_bytes([0x20 | 0x18, neg as u8]))
+        } else if neg <= 0xFFFF {
+            writer.write_tag_u16_be(0x20 | 0x19, neg as u16)
         } else {
-            encode_i32_neg_cold(writer, neg)
+            writer.write_tag_u32_be(0x20 | 0x1a, neg)
         }
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn encode_i32_neg_cold<W: Writer>(
-    writer: &mut W,
-    neg: u32,
-) -> Result<(), EncodeError> {
-    if neg <= 0xFF {
-        let buf = [0x20 | 0x18, neg as u8];
-        writer.write(&buf)
-    } else if neg <= 0xFFFF {
-        let mut buf = [0u8; 3];
-        buf[0] = 0x20 | 0x19;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned((neg as u16).to_be());
-        }
-        writer.write(&buf)
-    } else {
-        let mut buf = [0u8; 5];
-        buf[0] = 0x20 | 0x1a;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u32>()
-                .write_unaligned(neg.to_be());
-        }
-        writer.write(&buf)
     }
 }
 
@@ -409,7 +271,7 @@ pub(crate) fn encode_bool<W: Writer, C: Config>(
 
 /// Losslessly convert f32 to f16 bit pattern.
 #[inline(always)]
-const fn f32_to_f16(val: f32) -> Option<u16> {
+pub(crate) const fn f32_to_f16(val: f32) -> Option<u16> {
     let bits = val.to_bits();
     let sign = (bits >> 31) & 0x1;
     let exp = (bits >> 23) & 0xFF;
@@ -452,7 +314,7 @@ const fn f32_to_f16(val: f32) -> Option<u16> {
 
 /// Losslessly convert f64 to f32.
 #[inline(always)]
-const fn f64_to_f32(val: f64) -> Option<f32> {
+pub(crate) const fn f64_to_f32(val: f64) -> Option<f32> {
     let bits = val.to_bits();
     let sign = (bits >> 63) & 0x1;
     let exp = (bits >> 52) & 0x7FF;
@@ -493,36 +355,24 @@ pub(crate) fn encode_f32<W: Writer, C: Config>(
 ) -> Result<(), EncodeError> {
     let opts = C::CBOR_OPTIONS;
 
+    if !opts.preferred_float && !opts.normalize_neg_zero && !opts.canonical_nan {
+        return writer.write_tag_u32_be(0xFA, val.to_bits());
+    }
+
     // Normalization
     if val == 0.0 && opts.normalize_neg_zero {
         val = 0.0;
     } else if val.is_nan() && opts.canonical_nan {
-        return writer.write(&[0xf9, 0x7e, 0x00]); // Canonical NaN (f16)
+        return writer.write_tag_u16_be(0xF9, 0x7e00); // Canonical NaN (f16)
     }
 
     if opts.preferred_float
         && let Some(f16_bits) = f32_to_f16(val)
     {
-        let mut buf = [0u8; 3];
-        buf[0] = 0xF9;
-        unsafe {
-            buf.as_mut_ptr()
-                .add(1)
-                .cast::<u16>()
-                .write_unaligned(f16_bits.to_be());
-        }
-        return writer.write(&buf);
+        return writer.write_tag_u16_be(0xF9, f16_bits);
     }
 
-    let mut buf = [0u8; 5];
-    buf[0] = 0xFA;
-    unsafe {
-        buf.as_mut_ptr()
-            .add(1)
-            .cast::<u32>()
-            .write_unaligned(val.to_bits().to_be());
-    }
-    writer.write(&buf)
+    writer.write_tag_u32_be(0xFA, val.to_bits())
 }
 
 /// Encode an `f64` value into CBOR with preferred serialization.
@@ -537,11 +387,15 @@ pub(crate) fn encode_f64<W: Writer, C: Config>(
 ) -> Result<(), EncodeError> {
     let opts = C::CBOR_OPTIONS;
 
+    if !opts.preferred_float && !opts.normalize_neg_zero && !opts.canonical_nan {
+        return writer.write_tag_u64_be(0xFB, val.to_bits());
+    }
+
     // Normalization
     if val == 0.0 && opts.normalize_neg_zero {
         val = 0.0;
     } else if val.is_nan() && opts.canonical_nan {
-        return writer.write(&[0xf9, 0x7e, 0x00]); // Canonical NaN
+        return writer.write_tag_u16_be(0xF9, 0x7e00); // Canonical NaN
     }
 
     if opts.preferred_float
@@ -550,15 +404,7 @@ pub(crate) fn encode_f64<W: Writer, C: Config>(
         return encode_f32::<W, C>(writer, f32_val);
     }
 
-    let mut buf = [0u8; 9];
-    buf[0] = 0xFB;
-    unsafe {
-        buf.as_mut_ptr()
-            .add(1)
-            .cast::<u64>()
-            .write_unaligned(val.to_bits().to_be());
-    }
-    writer.write(&buf)
+    writer.write_tag_u64_be(0xFB, val.to_bits())
 }
 
 /// Encode a `str` value into CBOR.
@@ -571,8 +417,7 @@ pub(crate) fn encode_str<W: Writer, C: Config>(
     writer: &mut W,
     val: &str,
 ) -> Result<(), EncodeError> {
-    encode_header(writer, 3, val.len() as u64)?;
-    writer.write(val.as_bytes())
+    encode_bytes_with_major(writer, 3, val.as_bytes())
 }
 
 /// Encode a byte slice into CBOR.
@@ -585,8 +430,30 @@ pub(crate) fn encode_byte_slice<W: Writer, C: Config>(
     writer: &mut W,
     val: &[u8],
 ) -> Result<(), EncodeError> {
-    encode_header(writer, 2, val.len() as u64)?;
-    writer.write(val)
+    encode_bytes_with_major(writer, 2, val)
+}
+
+#[inline(always)]
+fn encode_bytes_with_major<W: Writer>(
+    writer: &mut W,
+    major: u8,
+    bytes: &[u8],
+) -> Result<(), EncodeError> {
+    let len = bytes.len();
+    if crate::utils::is_likely!(len <= 23)
+        && let Some(res) = writer.as_mut_slice_for_unchecked(1 + len)
+    {
+        let ptr = res?;
+        // SAFETY: `as_mut_slice_for_unchecked(1 + len)` guarantees `1 + len` writable bytes.
+        unsafe {
+            *ptr = (major << 5) | (len as u8);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(1), len);
+            writer.advance_unchecked(1 + len);
+        }
+        return Ok(());
+    }
+    encode_header(writer, major, len as u64)?;
+    writer.write(bytes)
 }
 
 /// Encode a slice length into CBOR.

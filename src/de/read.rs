@@ -22,30 +22,7 @@ pub(crate) fn read_uninit<R: Reader>(
     reader: &mut R,
     destination: &mut [MaybeUninit<u8>],
 ) -> Result<(), DecodeError> {
-    let len = destination.len();
-    if let Some(source) = reader.peek_read(len) {
-        // Reader is safe to implement, so do not trust the returned slice's length for safety.
-        let Some(source) = source.get(..len) else {
-            return crate::error::cold_decode_error_unexpected_end(len - source.len());
-        };
-        // SAFETY: source contains len initialized bytes, and destination is a distinct, writable
-        // slice of the same length. Copying into MaybeUninit storage initializes these bytes.
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                source.as_ptr(),
-                destination.as_mut_ptr().cast::<u8>(),
-                len,
-            );
-        }
-        reader.consume(len);
-        Ok(())
-    } else {
-        destination.fill(MaybeUninit::new(0));
-        // SAFETY: every byte was initialized above, and MaybeUninit<u8> has the layout of u8.
-        let bytes =
-            unsafe { core::slice::from_raw_parts_mut(destination.as_mut_ptr().cast::<u8>(), len) };
-        reader.read(bytes)
-    }
+    reader.read_uninit(destination)
 }
 
 /// A reader for owned data. See the module documentation for more information.
@@ -60,6 +37,72 @@ pub trait Reader {
         &mut self,
         bytes: &mut [u8],
     ) -> Result<(), DecodeError>;
+
+    /// Read into uninitialized storage without exposing uninitialized bytes to a safe reader.
+    /// On success, every byte in `destination` is initialized, even if `read` did not write it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DecodeError::UnexpectedEnd` if the reader does not have enough bytes.
+    #[inline(always)]
+    fn read_uninit(
+        &mut self,
+        destination: &mut [MaybeUninit<u8>],
+    ) -> Result<(), DecodeError> {
+        let len = destination.len();
+        if let Some(source) = self.peek_read(len) {
+            // Reader is safe to implement, so do not trust the returned slice's length for safety.
+            let Some(source) = source.get(..len) else {
+                return crate::error::cold_decode_error_unexpected_end(len - source.len());
+            };
+            // SAFETY: source contains len initialized bytes, and destination is a distinct, writable
+            // slice of the same length. Copying into MaybeUninit storage initializes these bytes.
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    source.as_ptr(),
+                    destination.as_mut_ptr().cast::<u8>(),
+                    len,
+                );
+            }
+            self.consume(len);
+            Ok(())
+        } else {
+            destination.fill(MaybeUninit::new(0));
+            // SAFETY: every byte was initialized above, and MaybeUninit<u8> has the layout of u8.
+            let bytes = unsafe {
+                core::slice::from_raw_parts_mut(destination.as_mut_ptr().cast::<u8>(), len)
+            };
+            self.read(bytes)
+        }
+    }
+
+    /// Returns a raw pointer to at least `len` contiguous readable bytes if supported by this reader.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DecodeError::UnexpectedEnd` if fewer than `len` bytes remain.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn as_slice_for_unchecked(
+        &mut self,
+        _len: usize,
+    ) -> Option<Result<*const u8, DecodeError>> {
+        None
+    }
+
+    /// Advances the reader by `len` bytes without bounds checking.
+    ///
+    /// # Safety
+    ///
+    /// The caller must have verified via `as_slice_for_unchecked(len)` that at least `len` bytes
+    /// are available and have not been consumed since that check.
+    #[doc(hidden)]
+    #[inline(always)]
+    unsafe fn advance_unchecked(
+        &mut self,
+        _len: usize,
+    ) {
+    }
 
     /// Read a single byte from the reader.
     ///
@@ -206,6 +249,36 @@ where
     }
 
     #[inline(always)]
+    fn read_uninit(
+        &mut self,
+        destination: &mut [MaybeUninit<u8>],
+    ) -> Result<(), DecodeError> {
+        (**self).read_uninit(destination)
+    }
+
+    #[inline(always)]
+    fn as_slice_for_unchecked(
+        &mut self,
+        len: usize,
+    ) -> Option<Result<*const u8, DecodeError>> {
+        (**self).as_slice_for_unchecked(len)
+    }
+
+    #[inline(always)]
+    unsafe fn advance_unchecked(
+        &mut self,
+        len: usize,
+    ) {
+        // SAFETY: forwarded to inner reader with the same preconditions.
+        unsafe { (**self).advance_unchecked(len) };
+    }
+
+    #[inline(always)]
+    fn read_u8(&mut self) -> Result<u8, DecodeError> {
+        (**self).read_u8()
+    }
+
+    #[inline(always)]
     fn read_u16(&mut self) -> Result<u16, DecodeError> {
         (**self).read_u16()
     }
@@ -260,7 +333,7 @@ impl<'storage> Reader for SliceReader<'storage> {
         &mut self,
         bytes: &mut [u8],
     ) -> Result<(), DecodeError> {
-        if bytes.len() > self.slice.len() {
+        if crate::utils::is_unlikely!(bytes.len() > self.slice.len()) {
             return crate::error::cold_decode_error_unexpected_end(bytes.len() - self.slice.len());
         }
         // SAFETY: `bytes.len() <= self.slice.len()` is checked above.
@@ -272,6 +345,51 @@ impl<'storage> Reader for SliceReader<'storage> {
         }
 
         Ok(())
+    }
+
+    #[inline(always)]
+    fn read_uninit(
+        &mut self,
+        destination: &mut [MaybeUninit<u8>],
+    ) -> Result<(), DecodeError> {
+        let len = destination.len();
+        if crate::utils::is_unlikely!(len > self.slice.len()) {
+            return crate::error::cold_decode_error_unexpected_end(len - self.slice.len());
+        }
+        // SAFETY: `len <= self.slice.len()` is checked above.
+        // `copy_nonoverlapping` initializes all `len` bytes of `destination`.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                self.slice.as_ptr(),
+                destination.as_mut_ptr().cast::<u8>(),
+                len,
+            );
+            self.slice = self.slice.get_unchecked(len..);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn as_slice_for_unchecked(
+        &mut self,
+        len: usize,
+    ) -> Option<Result<*const u8, DecodeError>> {
+        if crate::utils::is_unlikely!(len > self.slice.len()) {
+            Some(crate::error::cold_decode_error_unexpected_end(
+                len - self.slice.len(),
+            ))
+        } else {
+            Some(Ok(self.slice.as_ptr()))
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn advance_unchecked(
+        &mut self,
+        len: usize,
+    ) {
+        // SAFETY: caller verified `len <= self.slice.len()` via `as_slice_for_unchecked`.
+        self.slice = unsafe { self.slice.get_unchecked(len..) };
     }
 
     #[inline(always)]
@@ -301,7 +419,7 @@ impl<'storage> Reader for SliceReader<'storage> {
 
     #[inline(always)]
     fn read_u8(&mut self) -> Result<u8, DecodeError> {
-        if self.slice.is_empty() {
+        if crate::utils::is_unlikely!(self.slice.is_empty()) {
             return crate::error::cold_decode_error_unexpected_end(1);
         }
         let byte = unsafe { *self.slice.get_unchecked(0) };
@@ -311,7 +429,7 @@ impl<'storage> Reader for SliceReader<'storage> {
 
     #[inline(always)]
     fn read_u16(&mut self) -> Result<u16, DecodeError> {
-        if self.slice.len() < 2 {
+        if crate::utils::is_unlikely!(self.slice.len() < 2) {
             return crate::error::cold_decode_error_unexpected_end(2 - self.slice.len());
         }
         let val = unsafe { core::ptr::read_unaligned(self.slice.as_ptr().cast::<u16>()) };
@@ -321,7 +439,7 @@ impl<'storage> Reader for SliceReader<'storage> {
 
     #[inline(always)]
     fn read_u32(&mut self) -> Result<u32, DecodeError> {
-        if self.slice.len() < 4 {
+        if crate::utils::is_unlikely!(self.slice.len() < 4) {
             return crate::error::cold_decode_error_unexpected_end(4 - self.slice.len());
         }
         let val = unsafe { core::ptr::read_unaligned(self.slice.as_ptr().cast::<u32>()) };
@@ -331,7 +449,7 @@ impl<'storage> Reader for SliceReader<'storage> {
 
     #[inline(always)]
     fn read_u64(&mut self) -> Result<u64, DecodeError> {
-        if self.slice.len() < 8 {
+        if crate::utils::is_unlikely!(self.slice.len() < 8) {
             return crate::error::cold_decode_error_unexpected_end(8 - self.slice.len());
         }
         let val = unsafe { core::ptr::read_unaligned(self.slice.as_ptr().cast::<u64>()) };
@@ -341,7 +459,7 @@ impl<'storage> Reader for SliceReader<'storage> {
 
     #[inline(always)]
     fn read_u128(&mut self) -> Result<u128, DecodeError> {
-        if self.slice.len() < 16 {
+        if crate::utils::is_unlikely!(self.slice.len() < 16) {
             return crate::error::cold_decode_error_unexpected_end(16 - self.slice.len());
         }
         let val = unsafe { core::ptr::read_unaligned(self.slice.as_ptr().cast::<u128>()) };
@@ -356,7 +474,7 @@ impl<'storage> BorrowReader<'storage> for SliceReader<'storage> {
         &mut self,
         length: usize,
     ) -> Result<&'storage [u8], DecodeError> {
-        if length > self.slice.len() {
+        if crate::utils::is_unlikely!(length > self.slice.len()) {
             return crate::error::cold_decode_error_unexpected_end(length - self.slice.len());
         }
         // SAFETY: `length <= self.slice.len()` is checked above.
@@ -365,6 +483,127 @@ impl<'storage> BorrowReader<'storage> for SliceReader<'storage> {
             let read_slice = self.slice.get_unchecked(..length);
             self.slice = self.slice.get_unchecked(length..);
             Ok(read_slice)
+        }
+    }
+}
+
+/// A reader over a pre-validated `*const u8` pointer with zero bounds checks.
+#[doc(hidden)]
+pub struct UncheckedSliceReader<'storage> {
+    pub(crate) ptr: *const u8,
+    _marker: core::marker::PhantomData<&'storage [u8]>,
+}
+
+impl UncheckedSliceReader<'_> {
+    /// Constructs an unchecked slice reader from a pointer known to have enough readable bytes.
+    ///
+    /// # Safety
+    ///
+    /// The caller must ensure `ptr` is valid for reading at least as many bytes as all subsequent
+    /// decode operations on this reader will consume, for the `'storage` lifetime.
+    #[inline(always)]
+    #[must_use]
+    pub(crate) const unsafe fn new(ptr: *const u8) -> Self {
+        Self {
+            ptr,
+            _marker: core::marker::PhantomData,
+        }
+    }
+}
+
+impl Reader for UncheckedSliceReader<'_> {
+    #[inline(always)]
+    fn read(
+        &mut self,
+        bytes: &mut [u8],
+    ) -> Result<(), DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            core::ptr::copy_nonoverlapping(self.ptr, bytes.as_mut_ptr(), bytes.len());
+            self.ptr = self.ptr.add(bytes.len());
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn read_uninit(
+        &mut self,
+        destination: &mut [MaybeUninit<u8>],
+    ) -> Result<(), DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                self.ptr,
+                destination.as_mut_ptr().cast::<u8>(),
+                destination.len(),
+            );
+            self.ptr = self.ptr.add(destination.len());
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn read_u8(&mut self) -> Result<u8, DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            let val = *self.ptr;
+            self.ptr = self.ptr.add(1);
+            Ok(val)
+        }
+    }
+
+    #[inline(always)]
+    fn read_u16(&mut self) -> Result<u16, DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            let val = core::ptr::read_unaligned(self.ptr.cast::<u16>());
+            self.ptr = self.ptr.add(2);
+            Ok(val)
+        }
+    }
+
+    #[inline(always)]
+    fn read_u32(&mut self) -> Result<u32, DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            let val = core::ptr::read_unaligned(self.ptr.cast::<u32>());
+            self.ptr = self.ptr.add(4);
+            Ok(val)
+        }
+    }
+
+    #[inline(always)]
+    fn read_u64(&mut self) -> Result<u64, DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            let val = core::ptr::read_unaligned(self.ptr.cast::<u64>());
+            self.ptr = self.ptr.add(8);
+            Ok(val)
+        }
+    }
+
+    #[inline(always)]
+    fn read_u128(&mut self) -> Result<u128, DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for all reads on this reader.
+        unsafe {
+            let val = core::ptr::read_unaligned(self.ptr.cast::<u128>());
+            self.ptr = self.ptr.add(16);
+            Ok(val)
+        }
+    }
+}
+
+impl<'storage> BorrowReader<'storage> for UncheckedSliceReader<'storage> {
+    #[inline(always)]
+    fn take_bytes(
+        &mut self,
+        length: usize,
+    ) -> Result<&'storage [u8], DecodeError> {
+        // SAFETY: caller guaranteed enough readable bytes for the `'storage` lifetime.
+        unsafe {
+            let slice = core::slice::from_raw_parts(self.ptr, length);
+            self.ptr = self.ptr.add(length);
+            Ok(slice)
         }
     }
 }

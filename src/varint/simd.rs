@@ -1,18 +1,18 @@
 #![allow(unsafe_code)]
 #![allow(clippy::cast_ptr_alignment)]
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(feature = "simd", target_arch = "aarch64"))]
 use core::arch::aarch64::*;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::__m128i;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::_mm_cmpgt_epi8;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::_mm_loadu_si128;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::_mm_movemask_epi8;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::_mm_set1_epi8;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(feature = "simd", target_arch = "x86_64"))]
 use core::arch::x86_64::_mm_xor_si128;
 
 /// Results of a SIMD varint scan.

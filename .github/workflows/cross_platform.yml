@@ -70,8 +70,12 @@ jobs:
           #!/bin/bash
           args=()
           for arg in "\$@"; do
-            if [[ "\$arg" == --target=* ]]; then
+            if [[ "\$arg" == --target=* || "\$arg" == "--fix-cortex-a53-843419" || "\$arg" == "-Wl,--fix-cortex-a53-843419" ]]; then
               continue
+            fi
+            if [[ "\$arg" == -Wl,*--fix-cortex-a53-843419* ]]; then
+              arg="\${arg//,--fix-cortex-a53-843419/}"
+              arg="\${arg//--fix-cortex-a53-843419,/}"
             fi
             args+=("\$arg")
           done
@@ -83,8 +87,12 @@ jobs:
           #!/bin/bash
           args=()
           for arg in "\$@"; do
-            if [[ "\$arg" == --target=* ]]; then
+            if [[ "\$arg" == --target=* || "\$arg" == "--fix-cortex-a53-843419" || "\$arg" == "-Wl,--fix-cortex-a53-843419" ]]; then
               continue
+            fi
+            if [[ "\$arg" == -Wl,*--fix-cortex-a53-843419* ]]; then
+              arg="\${arg//,--fix-cortex-a53-843419/}"
+              arg="\${arg//--fix-cortex-a53-843419,/}"
             fi
             args+=("\$arg")
           done

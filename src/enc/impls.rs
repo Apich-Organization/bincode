@@ -26,6 +26,9 @@ use core::ops::RangeInclusive;
 use core::time::Duration;
 
 impl Encode for () {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(0);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(0);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -36,6 +39,9 @@ impl Encode for () {
 }
 
 impl<T> Encode for PhantomData<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(0);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(0);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -46,6 +52,9 @@ impl<T> Encode for PhantomData<T> {
 }
 
 impl Encode for bool {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -56,6 +65,11 @@ impl Encode for bool {
 }
 
 impl Encode for u8 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+    const __IS_POD_NATIVE_VARINT: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -66,6 +80,9 @@ impl Encode for u8 {
 }
 
 impl Encode for NonZeroU8 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -76,6 +93,9 @@ impl Encode for NonZeroU8 {
 }
 
 impl Encode for u16 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -86,6 +106,8 @@ impl Encode for u16 {
 }
 
 impl Encode for NonZeroU16 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -96,6 +118,9 @@ impl Encode for NonZeroU16 {
 }
 
 impl Encode for u32 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -106,6 +131,8 @@ impl Encode for u32 {
 }
 
 impl Encode for NonZeroU32 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -116,6 +143,9 @@ impl Encode for NonZeroU32 {
 }
 
 impl Encode for u64 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -126,6 +156,8 @@ impl Encode for u64 {
 }
 
 impl Encode for NonZeroU64 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -136,6 +168,9 @@ impl Encode for NonZeroU64 {
 }
 
 impl Encode for u128 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -146,6 +181,8 @@ impl Encode for u128 {
 }
 
 impl Encode for NonZeroU128 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -156,6 +193,8 @@ impl Encode for NonZeroU128 {
 }
 
 impl Encode for usize {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<Self> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -166,6 +205,8 @@ impl Encode for usize {
 }
 
 impl Encode for NonZeroUsize {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -176,6 +217,11 @@ impl Encode for NonZeroUsize {
 }
 
 impl Encode for i8 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+    const __IS_POD_NATIVE_VARINT: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -186,6 +232,9 @@ impl Encode for i8 {
 }
 
 impl Encode for NonZeroI8 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -196,6 +245,9 @@ impl Encode for NonZeroI8 {
 }
 
 impl Encode for i16 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -206,6 +258,8 @@ impl Encode for i16 {
 }
 
 impl Encode for NonZeroI16 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -216,6 +270,9 @@ impl Encode for NonZeroI16 {
 }
 
 impl Encode for i32 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -226,6 +283,8 @@ impl Encode for i32 {
 }
 
 impl Encode for NonZeroI32 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -236,6 +295,9 @@ impl Encode for NonZeroI32 {
 }
 
 impl Encode for i64 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -246,6 +308,8 @@ impl Encode for i64 {
 }
 
 impl Encode for NonZeroI64 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -256,6 +320,9 @@ impl Encode for NonZeroI64 {
 }
 
 impl Encode for i128 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -266,6 +333,8 @@ impl Encode for i128 {
 }
 
 impl Encode for NonZeroI128 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -276,6 +345,8 @@ impl Encode for NonZeroI128 {
 }
 
 impl Encode for isize {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -286,6 +357,8 @@ impl Encode for isize {
 }
 
 impl Encode for NonZeroIsize {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -296,6 +369,11 @@ impl Encode for NonZeroIsize {
 }
 
 impl Encode for f32 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(4);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+    const __IS_POD_NATIVE_VARINT: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -306,6 +384,11 @@ impl Encode for f32 {
 }
 
 impl Encode for f64 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(8);
+    const __IS_POD_NATIVE_FIXED: bool = true;
+    const __IS_POD_NATIVE_VARINT: bool = true;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -364,42 +447,47 @@ where
 
         super::encode_slice_len(encoder, self.len())?;
 
-        let is_fixed = matches!(
-            <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
-            crate::config::IntEncoding::Fixed
-        );
-        let is_native_endian = match <E::C as crate::config::InternalEndianConfig>::ENDIAN {
-            | crate::config::Endianness::Little => cfg!(target_endian = "little"),
-            | crate::config::Endianness::Big => cfg!(target_endian = "big"),
-        };
-        let is_bincode = matches!(
-            <E::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
-        );
-
-        if is_bincode
-            && (is_native_endian
-                && (unty::type_equal::<T, f32>()
-                    || unty::type_equal::<T, f64>()
-                    || (is_fixed
-                        && (unty::type_equal::<T, u16>()
-                            || unty::type_equal::<T, i16>()
-                            || unty::type_equal::<T, u32>()
-                            || unty::type_equal::<T, i32>()
-                            || unty::type_equal::<T, u64>()
-                            || unty::type_equal::<T, i64>()
-                            || unty::type_equal::<T, u128>()
-                            || unty::type_equal::<T, i128>()))))
-        {
+        if crate::utils::is_pod_bulk_copy::<E::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
             let bytes_to_copy = core::mem::size_of_val(self);
-            // SAFETY: T is a primitive type (pod), so it's safe to copy its bytes.
-            // We've checked that the encoding is Fixed and Endianness matches.
+            if encoder.writer().write_fixed_size_hint(bytes_to_copy) {
+                return Ok(());
+            }
+            // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
             unsafe {
                 let slice_ptr = self.as_ptr().cast::<u8>();
                 let slice = core::slice::from_raw_parts(slice_ptr, bytes_to_copy);
                 encoder.writer().write(slice)?;
             }
             return Ok(());
+        }
+
+        if let Some(elem_size) = crate::utils::fixed_wire_size::<E::C>(
+            T::__FIXED_SIZE_BINCODE_FIXED,
+            T::__FIXED_SIZE_BINCODE_VARINT,
+        ) && let Some(total) = self.len().checked_mul(elem_size)
+        {
+            if encoder.writer().write_fixed_size_hint(total) {
+                return Ok(());
+            }
+            if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                let ptr = res?;
+                // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded, and each element
+                // writes exactly `elem_size` bytes, so `total` bytes are initialized.
+                let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                    unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                    *encoder.config(),
+                );
+                for item in self {
+                    item.encode(&mut unchecked_enc)?;
+                }
+                // SAFETY: all `total` bytes were written by `unchecked_enc`.
+                unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
+            }
         }
 
         for item in self {
@@ -461,7 +549,14 @@ impl<T, const N: usize> Encode for [T; N]
 where
     T: Encode,
 {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, N);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, N);
+    const __IS_POD_NATIVE_FIXED: bool = T::__IS_POD_NATIVE_FIXED;
+    const __IS_POD_NATIVE_VARINT: bool = T::__IS_POD_NATIVE_VARINT;
+
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -478,46 +573,53 @@ where
             return encoder.encode_byte_slice(bytes);
         }
 
-        let is_fixed = matches!(
-            <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
-            crate::config::IntEncoding::Fixed
-        );
-        let is_native_endian = match <E::C as crate::config::InternalEndianConfig>::ENDIAN {
-            | crate::config::Endianness::Little => cfg!(target_endian = "little"),
-            | crate::config::Endianness::Big => cfg!(target_endian = "big"),
-        };
-
-        if is_bincode
-            && (is_u8
-                || (is_native_endian
-                    && (unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>()
-                        || (is_fixed
-                            && (unty::type_equal::<T, u16>()
-                                || unty::type_equal::<T, i16>()
-                                || unty::type_equal::<T, u32>()
-                                || unty::type_equal::<T, i32>()
-                                || unty::type_equal::<T, u64>()
-                                || unty::type_equal::<T, i64>()
-                                || unty::type_equal::<T, u128>()
-                                || unty::type_equal::<T, i128>())))))
-        {
+        if crate::utils::is_pod_bulk_copy::<E::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
             let bytes_to_copy = N * core::mem::size_of::<T>();
-            // SAFETY: T is a primitive type (pod), so it's safe to copy its bytes.
-            // We've checked that the encoding is Fixed and Endianness matches,
-            // or that it's a 1-byte type (u8/i8).
+            if encoder.writer().write_fixed_size_hint(bytes_to_copy) {
+                return Ok(());
+            }
+            // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
             unsafe {
                 let slice_ptr = self.as_ptr().cast::<u8>();
                 let slice = core::slice::from_raw_parts(slice_ptr, bytes_to_copy);
                 encoder.writer().write(slice)?;
             }
-        } else {
-            if !is_bincode {
-                encoder.encode_array_len(N)?;
+            return Ok(());
+        }
+        if !is_bincode {
+            encoder.encode_array_len(N)?;
+        } else if N > 0
+            && let Some(elem_size) = crate::utils::fixed_wire_size::<E::C>(
+                T::__FIXED_SIZE_BINCODE_FIXED,
+                T::__FIXED_SIZE_BINCODE_VARINT,
+            )
+            && let Some(total) = N.checked_mul(elem_size)
+        {
+            if encoder.writer().write_fixed_size_hint(total) {
+                return Ok(());
             }
-            for item in self {
-                item.encode(encoder)?;
+            if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                let ptr = res?;
+                // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded, and each element
+                // writes exactly `elem_size` bytes.
+                let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                    unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                    *encoder.config(),
+                );
+                for item in self {
+                    item.encode(&mut unchecked_enc)?;
+                }
+                // SAFETY: all `total` bytes were written by `unchecked_enc`.
+                unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
             }
+        }
+        for item in self {
+            item.encode(encoder)?;
         }
         Ok(())
     }

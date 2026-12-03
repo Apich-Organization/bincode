@@ -83,12 +83,13 @@ where
 /// A reader that reads from a `std::io::Read`.
 pub struct IoReader<R> {
     reader: R,
+    peeked: Option<u8>,
 }
 
 impl<R> IoReader<R> {
     /// Create a new `IoReader` from the given reader.
     pub const fn new(reader: R) -> Self {
-        Self { reader }
+        Self { reader, peeked: None }
     }
 }
 
@@ -101,13 +102,81 @@ where
         &mut self,
         bytes: &mut [u8],
     ) -> Result<(), DecodeError> {
-        self.reader.read_exact(bytes).map_err(|inner| {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let dst = if let Some(b) = self.peeked.take() {
+            bytes[0] = b;
+            &mut bytes[1..]
+        } else {
+            bytes
+        };
+        if dst.is_empty() {
+            return Ok(());
+        }
+        self.reader.read_exact(dst).map_err(|inner| {
             if inner.kind() == std::io::ErrorKind::UnexpectedEof {
-                crate::error::cold_decode_error_unexpected_end::<()>(bytes.len()).unwrap_err()
+                crate::error::cold_decode_error_unexpected_end::<()>(dst.len()).unwrap_err()
             } else {
-                crate::error::cold_decode_error_io::<()>(inner, bytes.len()).unwrap_err()
+                crate::error::cold_decode_error_io::<()>(inner, dst.len()).unwrap_err()
             }
         })
+    }
+
+    #[inline(always)]
+    fn read_u8(&mut self) -> Result<u8, DecodeError> {
+        if let Some(b) = self.peeked.take() {
+            return Ok(b);
+        }
+        let mut byte = [0u8; 1];
+        self.reader.read_exact(&mut byte).map_err(|inner| {
+            if inner.kind() == std::io::ErrorKind::UnexpectedEof {
+                crate::error::cold_decode_error_unexpected_end::<()>(1).unwrap_err()
+            } else {
+                crate::error::cold_decode_error_io::<()>(inner, 1).unwrap_err()
+            }
+        })?;
+        Ok(byte[0])
+    }
+
+    #[inline(always)]
+    fn peek_read(
+        &mut self,
+        n: usize,
+    ) -> Option<&[u8]> {
+        if n == 1 {
+            self.peeked.as_ref().map(core::slice::from_ref)
+        } else {
+            None
+        }
+    }
+
+    #[inline(always)]
+    fn consume(
+        &mut self,
+        n: usize,
+    ) {
+        if n >= 1 {
+            self.peeked = None;
+        }
+    }
+
+    #[inline(always)]
+    fn peek_u8(&mut self) -> Option<u8> {
+        if self.peeked.is_none() {
+            let mut byte = [0u8; 1];
+            loop {
+                match self.reader.read(&mut byte) {
+                    | Ok(1) => {
+                        self.peeked = Some(byte[0]);
+                        break;
+                    },
+                    | Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {},
+                    | Ok(_) | Err(_) => break,
+                }
+            }
+        }
+        self.peeked
     }
 }
 
@@ -748,7 +817,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::with_hasher(S::default());
@@ -797,7 +866,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::with_hasher(S::default());
@@ -844,7 +913,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::with_hasher(S::default());
@@ -891,7 +960,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::with_hasher(S::default());

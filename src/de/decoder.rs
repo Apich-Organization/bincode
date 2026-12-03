@@ -168,3 +168,60 @@ impl<'de, C, D: BorrowDecoder<'de>> BorrowDecoder<'de> for WithContext<'_, D, C>
         self.decoder.borrow_reader()
     }
 }
+
+/// A decoder over an unchecked slice reader.
+#[doc(hidden)]
+pub struct UncheckedDecoder<'a, 'storage, C: Config, Context> {
+    pub(crate) reader: super::read::UncheckedSliceReader<'storage>,
+    pub(crate) config: C,
+    pub(crate) context: &'a mut Context,
+}
+
+impl<C: Config, Context> Sealed for UncheckedDecoder<'_, '_, C, Context> {}
+impl<C: Config, Context> BincodeErrorPathCovered<0> for UncheckedDecoder<'_, '_, C, Context> {}
+
+impl<'storage, C: Config, Context> Decoder for UncheckedDecoder<'_, 'storage, C, Context> {
+    type C = C;
+    type Context = Context;
+    type R = super::read::UncheckedSliceReader<'storage>;
+
+    #[inline(always)]
+    fn context(&mut self) -> &mut Self::Context {
+        self.context
+    }
+
+    #[inline(always)]
+    fn reader(&mut self) -> &mut Self::R {
+        &mut self.reader
+    }
+
+    #[inline(always)]
+    fn config(&self) -> &Self::C {
+        &self.config
+    }
+
+    #[inline(always)]
+    fn claim_bytes_read(
+        &mut self,
+        _n: usize,
+    ) -> Result<(), DecodeError> {
+        Self::assert_covered();
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn unclaim_bytes_read(
+        &mut self,
+        _n: usize,
+    ) {
+    }
+}
+
+impl<'de, C: Config, Context> BorrowDecoder<'de> for UncheckedDecoder<'_, 'de, C, Context> {
+    type BR = super::read::UncheckedSliceReader<'de>;
+
+    #[inline(always)]
+    fn borrow_reader(&mut self) -> &mut Self::BR {
+        &mut self.reader
+    }
+}
