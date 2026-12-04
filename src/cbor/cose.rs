@@ -340,7 +340,7 @@ fn encode_cbor_tagged<T: Encode>(
     value: &T,
 ) -> Result<Vec<u8>, EncodeError> {
     let tagged = crate::cbor::CborTag::new(tag, value);
-    crate::encode_to_vec(&tagged, config::standard().with_cbor_format())
+    crate::encode_to_vec(tagged, config::standard().with_cbor_format())
 }
 
 #[inline]

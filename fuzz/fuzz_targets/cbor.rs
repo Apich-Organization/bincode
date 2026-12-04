@@ -101,7 +101,11 @@ fn arbitrary_cbor_value(
         | 6 => Ok(CborValue::Undefined),
         | 7 => {
             let s = u8::arbitrary(u)?;
-            let valid = if !(20..32).contains(&s) { s } else { 0 };
+            let valid = if !(20..32).contains(&s) {
+                s
+            } else {
+                0
+            };
             Ok(CborValue::Simple(valid))
         },
         | 8 => {

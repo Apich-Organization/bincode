@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::net::IpAddr;
-use std::net::SocketAddr;
+use std::net::SocketAddrV4;
 use std::time::Duration;
 
 #[derive(
@@ -92,7 +92,10 @@ pub struct Msg {
     pub big_tup: (u128, i128, bool, char),
     pub dur: Duration,
     pub ip: IpAddr,
-    pub sock: SocketAddr,
+    // `SocketAddrV6` intentionally encodes `flowinfo` and `scope_id` in native
+    // `standard()` mode whereas `serde` only encodes `(ip, port)`, so `Msg`
+    // (shared with `serde_raw` parity checks) uses `SocketAddrV4`.
+    pub sock: SocketAddrV4,
 }
 
 /// Run `$body` once per entry of the wire-config matrix, with `$cfg` bound to a
