@@ -37,7 +37,9 @@ jobs:
 
       # Every bench target must compile, even those that are too slow/noisy to run on CI.
       - name: Build all benchmarks
-        run: cargo bench --all-features --no-run
+        run: |
+          cargo bench --all-features --no-run
+          cargo bench --manifest-path benches/codec_concurrency_pkg/Cargo.toml --no-run
 
       - name: Run Criterion benchmarks
         run: >

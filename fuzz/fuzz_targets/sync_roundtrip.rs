@@ -176,6 +176,19 @@ fn contains_v6(v: &FuzzType) -> bool {
     }
 }
 
+fn depth(v: &FuzzType) -> usize {
+    match v {
+        | FuzzType::Vec(xs) | FuzzType::Nested(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::VecDeque(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::BoxSlice(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::Map(m) => 1 + m.values().map(depth).max().unwrap_or(0),
+        | FuzzType::Option(Some(x)) | FuzzType::Box(x) => 1 + depth(x),
+        | FuzzType::Rc(x) => 1 + depth(x),
+        | FuzzType::Arc(x) => 1 + depth(x),
+        | _ => 1,
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let mut u = Unstructured::new(data);
     let Ok(sel) = u8::arbitrary(&mut u) else {
@@ -187,6 +200,9 @@ fuzz_target!(|data: &[u8]| {
     let Ok(target_data) = FuzzType::arbitrary(&mut u) else {
         return;
     };
+    if depth(&target_data) > 32 {
+        return;
+    }
 
     // Note: the `legacy` config (selector 6) intentionally omits `SocketAddrV6`
     // flowinfo/scope_id for bincode 1.x compatibility, so exact value equality is

@@ -2,6 +2,7 @@
 use crate::config::Endianness;
 use crate::de::read::Reader;
 use crate::error::DecodeError;
+#[cfg(feature = "alloc")]
 use crate::error::IntegerType;
 
 #[inline(always)]
@@ -88,6 +89,7 @@ pub fn varint_decode_i128<R: Reader>(
     })
 }
 
+#[cfg(feature = "alloc")]
 #[inline(always)]
 pub fn varint_decode_isize<R: Reader>(
     read: &mut R,

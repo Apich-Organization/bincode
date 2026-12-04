@@ -14,6 +14,19 @@ macro_rules! impl_tuple {
             $extra : BorrowDecode<'de, Context>,
         )*
          {
+             const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = {
+                 #[allow(unused_mut)]
+                 let mut sz = <$first as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_FIXED;
+                 $(sz = crate::utils::add_fixed_size(sz, <$extra as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_FIXED);)*
+                 sz
+             };
+             const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = {
+                 #[allow(unused_mut)]
+                 let mut sz = <$first as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_VARINT;
+                 $(sz = crate::utils::add_fixed_size(sz, <$extra as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_VARINT);)*
+                 sz
+             };
+
              #[inline(always)]
             fn borrow_decode<BD: BorrowDecoder<'de, Context = Context>>(decoder: &mut BD) -> Result<Self, DecodeError> {
                 Ok((
@@ -30,6 +43,19 @@ macro_rules! impl_tuple {
             $extra : Decode<Context>,
         )*
         {
+            const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = {
+                #[allow(unused_mut)]
+                let mut sz = <$first as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED;
+                $(sz = crate::utils::add_fixed_size(sz, <$extra as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED);)*
+                sz
+            };
+            const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = {
+                #[allow(unused_mut)]
+                let mut sz = <$first as Decode<Context>>::__FIXED_SIZE_BINCODE_VARINT;
+                $(sz = crate::utils::add_fixed_size(sz, <$extra as Decode<Context>>::__FIXED_SIZE_BINCODE_VARINT);)*
+                sz
+            };
+
             #[inline(always)]
             fn decode<DE: Decoder<Context = Context>>(decoder: &mut DE) -> Result<Self, DecodeError> {
                 Ok((

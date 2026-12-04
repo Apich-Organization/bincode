@@ -28,6 +28,8 @@ pub(crate) mod fixed;
 pub mod read;
 
 pub use self::decoder::DecoderImpl;
+#[doc(hidden)]
+pub use self::decoder::UncheckedDecoder;
 
 /// Trait that makes a type able to be decoded, akin to serde's `DeserializeOwned` trait.
 ///
@@ -120,6 +122,22 @@ pub use self::decoder::DecoderImpl;
 /// # }
 /// ```
 pub trait Decode<Context>: Sized {
+    /// Compile-time wire size in bytes when using fixed-int Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = None;
+
+    /// Compile-time wire size in bytes when using varint Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = None;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in fixed-int native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_FIXED: bool = false;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in varint native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_VARINT: bool = false;
+
     /// Attempt to decode this type with the given [`Decode`\].
     ///
     /// # Errors
@@ -134,6 +152,22 @@ pub trait Decode<Context>: Sized {
 ///
 /// This trait will be automatically implemented if you enable the `derive` feature and add `#[derive(bincode::Decode)]` to a type with a lifetime.
 pub trait BorrowDecode<'de, Context>: Sized {
+    /// Compile-time wire size in bytes when using fixed-int Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = None;
+
+    /// Compile-time wire size in bytes when using varint Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = None;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in fixed-int native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_FIXED: bool = false;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in varint native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_VARINT: bool = false;
+
     /// Attempt to decode this type with the given [`BorrowDecode`\].
     ///
     /// # Errors
@@ -150,6 +184,15 @@ pub trait BorrowDecode<'de, Context>: Sized {
 macro_rules! impl_borrow_decode {
     ($ty:ty $(, $param:tt)*) => {
         impl<'de $(, $param)*, __Context> $crate::BorrowDecode<'de, __Context> for $ty {
+            const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+                <$ty as $crate::Decode<__Context>>::__FIXED_SIZE_BINCODE_FIXED;
+            const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+                <$ty as $crate::Decode<__Context>>::__FIXED_SIZE_BINCODE_VARINT;
+            const __IS_POD_NATIVE_FIXED: bool =
+                <$ty as $crate::Decode<__Context>>::__IS_POD_NATIVE_FIXED;
+            const __IS_POD_NATIVE_VARINT: bool =
+                <$ty as $crate::Decode<__Context>>::__IS_POD_NATIVE_VARINT;
+
             #[inline(always)]
             fn borrow_decode<D: $crate::de::BorrowDecoder<'de, Context = __Context>>(
                 decoder: &mut D,
@@ -166,6 +209,15 @@ macro_rules! impl_borrow_decode {
 macro_rules! impl_borrow_decode_with_context {
     ($ty:ty, $context:ty $(, $param:tt)*) => {
         impl<'de $(, $param)*> $crate::BorrowDecode<'de, $context> for $ty {
+            const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+                <$ty as $crate::Decode<$context>>::__FIXED_SIZE_BINCODE_FIXED;
+            const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+                <$ty as $crate::Decode<$context>>::__FIXED_SIZE_BINCODE_VARINT;
+            const __IS_POD_NATIVE_FIXED: bool =
+                <$ty as $crate::Decode<$context>>::__IS_POD_NATIVE_FIXED;
+            const __IS_POD_NATIVE_VARINT: bool =
+                <$ty as $crate::Decode<$context>>::__IS_POD_NATIVE_VARINT;
+
             #[inline(always)]
             fn borrow_decode<D: $crate::de::BorrowDecoder<'de, Context = $context>>(
                 decoder: &mut D,
@@ -183,6 +235,7 @@ macro_rules! impl_borrow_decode_with_context {
 /// otherwise a compact indefinite encoding (1 wire byte per element) could be
 /// accepted under a limit that the equivalent definite encoding would exceed.
 /// One-byte elements are already charged exactly by their own decode.
+#[cfg(feature = "alloc")]
 #[inline(always)]
 pub(crate) fn claim_indefinite_item<T, D: Decoder + ?Sized>(
     decoder: &mut D
@@ -339,7 +392,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
     fn decode_u8(&mut self) -> Result<u8, DecodeError> {
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
             | Format::Bincode | Format::BincodeDeterministic => self.reader().read_u8(),
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_u8(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_u8::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -367,7 +422,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_u16(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_u16::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -395,7 +452,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_u32(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_u32::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -423,7 +482,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_u64(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_u64::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -451,7 +512,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_u128(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_u128::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -479,7 +542,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             | Format::Bincode | Format::BincodeDeterministic => {
                 self.reader().read_u8().map(|v| v as i8)
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_i8(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_i8::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -507,7 +572,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_i16(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_i16::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -535,7 +602,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_i32(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_i32::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -563,7 +632,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_i64(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_i64::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -591,7 +662,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     },
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_i128(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_i128::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -622,7 +695,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     <Self::C as crate::config::InternalEndianConfig>::ENDIAN,
                 )
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_f32(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_f32::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -640,7 +715,9 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
                     <Self::C as crate::config::InternalEndianConfig>::ENDIAN,
                 )
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_f64(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_f64::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -653,13 +730,16 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
     fn decode_bool(&mut self) -> Result<bool, DecodeError> {
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
             | Format::Bincode | Format::BincodeDeterministic => {
-                match self.reader().read_u8()? {
-                    | 0 => Ok(false),
-                    | 1 => Ok(true),
-                    | x => crate::error::cold_decode_error_invalid_boolean_value(x),
+                let b = self.reader().read_u8()?;
+                if crate::utils::is_unlikely!(b > 1) {
+                    crate::error::cold_decode_error_invalid_boolean_value(b)
+                } else {
+                    Ok(b != 0)
                 }
             },
-            | Format::Cbor | Format::CborDeterministic => cbor::decode_bool(self.reader()),
+            | Format::Cbor | Format::CborDeterministic => {
+                cbor::decode_bool::<_, Self::C>(self.reader())
+            },
         }
     }
 
@@ -680,7 +760,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             },
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(9)?;
-                cbor::decode_slice_len(self.reader())
+                cbor::decode_slice_len::<_, Self::C>(self.reader())
             },
         }
     }
@@ -706,7 +786,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             | Format::Bincode | Format::BincodeDeterministic => self.decode_slice_len(),
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(9)?;
-                cbor::decode_map_len(self.reader())
+                cbor::decode_map_len::<_, Self::C>(self.reader())
             },
         }
     }
@@ -723,7 +803,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             | Format::Bincode | Format::BincodeDeterministic => self.decode_u32(),
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(5)?;
-                cbor::decode_u32(self.reader())
+                cbor::decode_u32::<_, Self::C>(self.reader())
             },
         }
     }
@@ -739,7 +819,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             | Format::Bincode | Format::BincodeDeterministic => self.decode_slice_len(),
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(9)?;
-                cbor::decode_byte_slice_len(self.reader())
+                cbor::decode_byte_slice_len::<_, Self::C>(self.reader())
             },
         }
     }
@@ -757,7 +837,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             },
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(9)?;
-                cbor::decode_byte_slice_or_array_len(self.reader())
+                cbor::decode_byte_slice_or_array_len::<_, Self::C>(self.reader())
             },
         }
     }
@@ -773,7 +853,7 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
             | Format::Bincode | Format::BincodeDeterministic => self.decode_slice_len(),
             | Format::Cbor | Format::CborDeterministic => {
                 self.claim_bytes_read(9)?;
-                cbor::decode_str_len(self.reader())
+                cbor::decode_str_len::<_, Self::C>(self.reader())
             },
         }
     }
@@ -791,7 +871,18 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
             | Format::Bincode | Format::BincodeDeterministic => Ok(()),
             | Format::Cbor | Format::CborDeterministic => {
-                let actual_len = cbor::decode_slice_len(self.reader())?;
+                if _len < 24 {
+                    let b = self.reader().read_u8()?;
+                    if crate::utils::is_likely!(b == (0x80 | (_len as u8))) {
+                        return Ok(());
+                    }
+                    return cbor::decode_struct_header_after_first::<_, Self::C>(
+                        self.reader(),
+                        b,
+                        _len,
+                    );
+                }
+                let actual_len = cbor::decode_slice_len::<_, Self::C>(self.reader())?;
                 if actual_len != _len && actual_len != usize::MAX {
                     return crate::error::cold_decode_error_other("struct length mismatch");
                 }
@@ -982,6 +1073,122 @@ where
     }
 }
 
+/// Fast-path helper for derived `Decode`/`BorrowDecode` on POD structs.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_decode_pod<D: Decoder, T>(
+    decoder: &mut D,
+    pod_fixed: bool,
+    pod_varint: bool,
+) -> Option<Result<T, DecodeError>> {
+    if <D::C as InternalLimitConfig>::LIMIT.is_some() {
+        return None;
+    }
+    let sz = core::mem::size_of::<T>();
+    if !crate::utils::is_pod_bulk_copy::<D::C>(pod_fixed, pod_varint, sz) {
+        return None;
+    }
+    let mut val = core::mem::MaybeUninit::<T>::uninit();
+    // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and any bit pattern is valid.
+    // `read_uninit` initializes all `sz` bytes of `val` before `assume_init`.
+    unsafe {
+        let slice = core::slice::from_raw_parts_mut(val.as_mut_ptr().cast(), sz);
+        if let Err(e) = read::read_uninit(decoder.reader(), slice) {
+            return Some(Err(e));
+        }
+        Some(Ok(val.assume_init()))
+    }
+}
+
+/// Fast-path helper for derived `Decode` on fixed-wire-size structs.
+/// Validates the total wire size once and decodes fields with zero per-field bounds checks.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_decode_fixed<D: Decoder, T, F>(
+    decoder: &mut D,
+    fixed: Option<usize>,
+    varint: Option<usize>,
+    f: F,
+) -> Option<Result<T, DecodeError>>
+where
+    F: FnOnce(&mut UncheckedDecoder<'_, '_, D::C, D::Context>) -> Result<T, DecodeError>,
+{
+    if <D::C as InternalLimitConfig>::LIMIT.is_some() {
+        return None;
+    }
+    let sz = crate::utils::fixed_wire_size::<D::C>(fixed, varint)?;
+    if sz > 1
+        && let Some(res) = decoder.reader().as_slice_for_unchecked(sz)
+    {
+        let ptr = match res {
+            | Ok(p) => p,
+            | Err(e) => return Some(Err(e)),
+        };
+        let config = *decoder.config();
+        // SAFETY: `as_slice_for_unchecked(sz)` succeeded and `f` decodes
+        // a fixed-size type of exactly `sz` bytes.
+        let mut unchecked_dec = UncheckedDecoder {
+            reader: unsafe { read::UncheckedSliceReader::new(ptr) },
+            config,
+            context: decoder.context(),
+        };
+        let val = match f(&mut unchecked_dec) {
+            | Ok(v) => v,
+            | Err(e) => return Some(Err(e)),
+        };
+        // SAFETY: `f` succeeded and consumed `sz` bytes.
+        unsafe { decoder.reader().advance_unchecked(sz) };
+        return Some(Ok(val));
+    }
+    None
+}
+
+/// Fast-path helper for derived `BorrowDecode` on fixed-wire-size structs.
+/// Validates the total wire size once and decodes fields with zero per-field bounds checks.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_borrow_decode_fixed<'de, D: BorrowDecoder<'de>, T, F>(
+    decoder: &mut D,
+    fixed: Option<usize>,
+    varint: Option<usize>,
+    f: F,
+) -> Option<Result<T, DecodeError>>
+where
+    F: FnOnce(&mut UncheckedDecoder<'_, 'de, D::C, D::Context>) -> Result<T, DecodeError>,
+{
+    if <D::C as InternalLimitConfig>::LIMIT.is_some() {
+        return None;
+    }
+    let sz = crate::utils::fixed_wire_size::<D::C>(fixed, varint)?;
+    if sz > 1
+        && let Some(res) = decoder.reader().as_slice_for_unchecked(sz)
+    {
+        let ptr = match res {
+            | Ok(p) => p,
+            | Err(e) => return Some(Err(e)),
+        };
+        let config = *decoder.config();
+        // SAFETY: `as_slice_for_unchecked(sz)` succeeded and `f` decodes
+        // a fixed-size type of exactly `sz` bytes.
+        let mut unchecked_dec = UncheckedDecoder {
+            reader: unsafe { read::UncheckedSliceReader::<'de>::new(ptr) },
+            config,
+            context: decoder.context(),
+        };
+        let val = match f(&mut unchecked_dec) {
+            | Ok(v) => v,
+            | Err(e) => return Some(Err(e)),
+        };
+        // SAFETY: `f` succeeded and consumed `sz` bytes.
+        unsafe { decoder.reader().advance_unchecked(sz) };
+        return Some(Ok(val));
+    }
+    None
+}
+
 /// Decodes only the option variant from the decoder. Will not read any more data than that.
 ///
 /// # Errors
@@ -994,16 +1201,16 @@ pub(crate) fn decode_option_variant<D: Decoder>(
 ) -> Result<Option<()>, DecodeError> {
     D::assert_covered();
     let is_some = u8::decode(decoder)?;
-    match is_some {
-        | 0 => Ok(None),
-        | 1 => Ok(Some(())),
-        | x => {
-            crate::error::cold_decode_error_unexpected_variant(
-                type_name,
-                &crate::error::AllowedEnumVariants::Range { max: 1, min: 0 },
-                u32::from(x),
-            )
-        },
+    if crate::utils::is_unlikely!(is_some > 1) {
+        crate::error::cold_decode_error_unexpected_variant(
+            type_name,
+            &crate::error::AllowedEnumVariants::Range { max: 1, min: 0 },
+            u32::from(is_some),
+        )
+    } else if is_some == 1 {
+        Ok(Some(()))
+    } else {
+        Ok(None)
     }
 }
 

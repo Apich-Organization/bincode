@@ -151,3 +151,150 @@ fn result_variant_tag_is_u32() {
         );
     }
 }
+
+/// `reader_equiv` fuzzer: `IoReader<R>` did not implement `peek_u8`, so CBOR indefinite-length
+/// containers decoded through `decode_from_std_read` diverged from `decode_from_slice`.
+#[test]
+fn reader_equiv_cbor_indefinite_length_parity() {
+    use std::io::Read;
+
+    #[derive(Encode, Decode, PartialEq, Debug)]
+    enum Kind {
+        Unit,
+        Tuple(u32, i64),
+        Struct { xs: Vec<i64>, name: Option<String> },
+        Nested(Box<Kind>),
+    }
+
+    #[derive(Encode, Decode, PartialEq, Debug)]
+    struct Msg {
+        a: u8,
+        b: u16,
+        c: u32,
+        d: u64,
+        e: u128,
+        f: usize,
+        g: i8,
+        h: i16,
+        i: i32,
+        j: i64,
+        k: i128,
+        l: isize,
+        flag: bool,
+        ch: char,
+        fl: f32,
+        db: f64,
+        vu8: Vec<u8>,
+        vi8: Vec<i8>,
+        vu16: Vec<u16>,
+        vi16: Vec<i16>,
+        vu32: Vec<u32>,
+        vi32: Vec<i32>,
+        vu64: Vec<u64>,
+        vi64: Vec<i64>,
+        vu128: Vec<u128>,
+        vi128: Vec<i128>,
+        vusize: Vec<usize>,
+        visize: Vec<isize>,
+        vf32: Vec<f32>,
+        vf64: Vec<f64>,
+        vbool: Vec<bool>,
+        vchar: Vec<char>,
+        s: String,
+        opt: Option<Vec<u32>>,
+        nested: Vec<Vec<i16>>,
+        arr: [u16; 4],
+        tup: (u8, i64, String),
+        kind: Kind,
+        kinds: Vec<Kind>,
+        map: BTreeMap<u16, Vec<u32>>,
+        dq: std::collections::VecDeque<u32>,
+        boxed: Box<[u32]>,
+        res: Result<u32, String>,
+    }
+
+    struct Chunked<'a> {
+        data: &'a [u8],
+        pos: usize,
+        chunks: &'a [u8],
+        next: usize,
+    }
+
+    impl Read for Chunked<'_> {
+        fn read(
+            &mut self,
+            buf: &mut [u8],
+        ) -> std::io::Result<usize> {
+            let pick = if self.chunks.is_empty() {
+                1
+            } else {
+                self.chunks[self.next % self.chunks.len()]
+            };
+            let step = usize::from(pick) % 17 + 1;
+            self.next += 1;
+            let n = step.min(buf.len()).min(self.data.len() - self.pos);
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    let crash: &[u8] = include_bytes!("fuzz_regressions/reader_equiv_cbor_indefinite.bin");
+    let cfg = config::standard()
+        .with_cbor_format()
+        .with_limit::<1048576>();
+
+    // Check parity on the raw crash artifact (skipping the first few fuzzer-header bytes as in reader_equiv)
+    for offset in 0..crash.len().min(32) {
+        let raw = &crash[offset..];
+        let slice_res = decode_from_slice::<Msg, _>(raw, cfg);
+        let mut rd = Chunked {
+            data: raw,
+            pos: 0,
+            chunks: &[1, 2, 3],
+            next: 0,
+        };
+        let io_res = bincode_next::decode_from_std_read::<Msg, _, _>(&mut rd, cfg);
+        assert_eq!(slice_res.is_ok(), io_res.is_ok(), "offset={offset}");
+    }
+
+    // Minimal CBOR indefinite-length array, map, and chunked byte string parity
+    let array_indef = [0x9f, 0x01, 0x02, 0x03, 0xff];
+    let (s_arr, n_arr): (Vec<u8>, usize) = decode_from_slice(&array_indef, cfg).unwrap();
+    let mut rd = Chunked {
+        data: &array_indef,
+        pos: 0,
+        chunks: &[1],
+        next: 0,
+    };
+    let io_arr: Vec<u8> = bincode_next::decode_from_std_read(&mut rd, cfg).unwrap();
+    assert_eq!(s_arr, io_arr);
+    assert_eq!(n_arr, array_indef.len());
+    assert_eq!(rd.pos, array_indef.len());
+
+    let map_indef = [0xbf, 0x01, 0x02, 0x03, 0x04, 0xff];
+    let (s_map, n_map): (BTreeMap<u8, u8>, usize) = decode_from_slice(&map_indef, cfg).unwrap();
+    let mut rd = Chunked {
+        data: &map_indef,
+        pos: 0,
+        chunks: &[1, 2],
+        next: 0,
+    };
+    let io_map: BTreeMap<u8, u8> = bincode_next::decode_from_std_read(&mut rd, cfg).unwrap();
+    assert_eq!(s_map, io_map);
+    assert_eq!(n_map, map_indef.len());
+    assert_eq!(rd.pos, map_indef.len());
+
+    let bytes_indef = [0x5f, 0x42, 0xaa, 0xbb, 0x41, 0xcc, 0xff];
+    let (s_bytes, n_bytes): (Vec<u8>, usize) = decode_from_slice(&bytes_indef, cfg).unwrap();
+    let mut rd = Chunked {
+        data: &bytes_indef,
+        pos: 0,
+        chunks: &[1],
+        next: 0,
+    };
+    let io_bytes: Vec<u8> = bincode_next::decode_from_std_read(&mut rd, cfg).unwrap();
+    assert_eq!(s_bytes, io_bytes);
+    assert_eq!(n_bytes, bytes_indef.len());
+    assert_eq!(rd.pos, bytes_indef.len());
+}

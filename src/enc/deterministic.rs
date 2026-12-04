@@ -1,8 +1,12 @@
 #[cfg(feature = "alloc")]
 use crate::alloc::vec::Vec;
+#[cfg(feature = "alloc")]
 use crate::enc::Encode;
+#[cfg(feature = "alloc")]
 use crate::enc::Encoder;
+#[cfg(feature = "alloc")]
 use crate::enc::write::Writer;
+#[cfg(feature = "alloc")]
 use crate::error::EncodeError;
 
 /// Compares two encoded entries according to the configured

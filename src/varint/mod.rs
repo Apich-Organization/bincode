@@ -2,17 +2,20 @@ mod decode_signed;
 mod decode_unsigned;
 mod encode_signed;
 mod encode_unsigned;
+#[cfg(feature = "alloc")]
 pub mod simd;
 
 pub use self::decode_signed::varint_decode_i16;
 pub use self::decode_signed::varint_decode_i32;
 pub use self::decode_signed::varint_decode_i64;
 pub use self::decode_signed::varint_decode_i128;
+#[cfg(feature = "alloc")]
 pub use self::decode_signed::varint_decode_isize;
 pub use self::decode_unsigned::varint_decode_u16;
 pub use self::decode_unsigned::varint_decode_u32;
 pub use self::decode_unsigned::varint_decode_u64;
 pub use self::decode_unsigned::varint_decode_u128;
+#[cfg(feature = "alloc")]
 pub use self::decode_unsigned::varint_decode_usize;
 pub use self::encode_signed::varint_encode_i16;
 pub use self::encode_signed::varint_encode_i32;

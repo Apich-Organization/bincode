@@ -1,8 +1,7 @@
-#![cfg(feature = "async-fiber")]
 // Concurrent Codec Throughput Comparison
 //
 // Compares five scheduler/codec combinations under realistic concurrent workloads:
-//   1. bincode-next sync  + dtact v0.2  (lightweight stackful coroutines, no async I/O)
+//   1. bincode-next sync  + dtact v0.3  (lightweight stackful coroutines, no async I/O)
 //   2. bincode-next fiber + tokio       (UFA async decode via decode_async)
 //   3. postcard v1.1      + tokio       (sync codec, framed by AsyncReadExt / AsyncWriteExt)
 //   4. bincode v1         + tokio       (sync codec, framed by AsyncReadExt / AsyncWriteExt)
@@ -156,6 +155,7 @@ fn init_dtact() {
             64 * 1024,
             dtact::memory_management::SafetyLevel::Safety0,
             0,
+            4,
         )
         .expect("dtact ContextPool init failed");
         dtact::Runtime {

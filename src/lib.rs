@@ -585,6 +585,8 @@ pub const BINCODE_MAJOR_VERSION: u64 = 3;
 pub use rapidhash;
 
 pub mod config;
+
+pub mod cbor;
 /// Fingerprinting support for schema verification.
 pub mod fingerprint;
 

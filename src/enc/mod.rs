@@ -54,6 +54,22 @@ pub use self::encoder::EncoderImpl;
 ///
 /// From here you can add/remove fields, or add custom logic.
 pub trait Encode {
+    /// Compile-time wire size in bytes when using fixed-int Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = None;
+
+    /// Compile-time wire size in bytes when using varint Bincode format, if constant.
+    #[doc(hidden)]
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = None;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in fixed-int native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_FIXED: bool = false;
+
+    /// True when `Self` has no padding, fields are in wire order, and every byte is valid in varint native-endian Bincode.
+    #[doc(hidden)]
+    const __IS_POD_NATIVE_VARINT: bool = false;
+
     /// Encode a given type.
     ///
     /// # Errors
@@ -899,6 +915,70 @@ where
     ) -> Result<(), EncodeError> {
         T::encode_struct_header(self, len)
     }
+}
+
+/// Fast-path helper for derived `Encode` on POD structs (zero padding, native endian, no invalid bit patterns).
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_encode_pod<E: Encoder, T>(
+    encoder: &mut E,
+    val: &T,
+    pod_fixed: bool,
+    pod_varint: bool,
+) -> Option<Result<(), EncodeError>> {
+    let sz = core::mem::size_of::<T>();
+    if !crate::utils::is_pod_bulk_copy::<E::C>(pod_fixed, pod_varint, sz) {
+        return None;
+    }
+    if encoder.writer().write_fixed_size_hint(sz) {
+        return Some(Ok(()));
+    }
+    // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
+    let bytes =
+        unsafe { core::slice::from_raw_parts(core::ptr::from_ref::<T>(val).cast::<u8>(), sz) };
+    Some(encoder.writer().write(bytes))
+}
+
+/// Fast-path helper for derived `Encode` on fixed-wire-size structs.
+/// Handles `SizeWriter` in O(1) and `SliceWriter`/`VecWriter` with a single bounds check.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_encode_fixed<E: Encoder, F>(
+    encoder: &mut E,
+    fixed: Option<usize>,
+    varint: Option<usize>,
+    f: F,
+) -> Option<Result<(), EncodeError>>
+where
+    F: FnOnce(&mut EncoderImpl<write::UncheckedSliceWriter, E::C>) -> Result<(), EncodeError>,
+{
+    let sz = crate::utils::fixed_wire_size::<E::C>(fixed, varint)?;
+    if encoder.writer().write_fixed_size_hint(sz) {
+        return Some(Ok(()));
+    }
+    if sz > 1
+        && let Some(res) = encoder.writer().as_mut_slice_for_unchecked(sz)
+    {
+        let ptr = match res {
+            | Ok(p) => p,
+            | Err(e) => return Some(Err(e)),
+        };
+        // SAFETY: `as_mut_slice_for_unchecked(sz)` succeeded and `f` encodes
+        // a fixed-size type of exactly `sz` bytes.
+        let mut unchecked_enc = EncoderImpl::new(
+            unsafe { write::UncheckedSliceWriter::new(ptr) },
+            *encoder.config(),
+        );
+        if let Err(e) = f(&mut unchecked_enc) {
+            return Some(Err(e));
+        }
+        // SAFETY: `f` succeeded and wrote `sz` bytes.
+        unsafe { encoder.writer().advance_unchecked(sz) };
+        return Some(Ok(()));
+    }
+    None
 }
 
 /// Encode the variant of the given option. Will not encode the option itself.

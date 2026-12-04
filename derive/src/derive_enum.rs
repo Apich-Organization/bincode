@@ -23,25 +23,35 @@ impl DeriveEnum {
         generator: &mut Generator,
     ) -> Result<()> {
         let crate_name = self.attributes.crate_name.as_str();
-        generator
-            .impl_for(format!("{}::Encode", crate_name))
-            .modify_generic_constraints(|generics, where_constraints| {
-                if let Some((bounds, lit)) =
-                    (self.attributes.encode_bounds.as_ref()).or(self.attributes.bounds.as_ref())
-                {
-                    where_constraints.clear();
+        let is_unit_enum =
+            !self.variants.is_empty() && self.variants.iter().all(|v| v.fields.is_none());
+        let mut impl_for = generator.impl_for(format!("{}::Encode", crate_name));
+        let impl_gen = impl_for.modify_generic_constraints(|generics, where_constraints| {
+            if let Some((bounds, lit)) =
+                (self.attributes.encode_bounds.as_ref()).or(self.attributes.bounds.as_ref())
+            {
+                where_constraints.clear();
+                where_constraints
+                    .push_parsed_constraint(bounds)
+                    .map_err(|e| e.with_span(lit.span()))?;
+            } else {
+                for g in generics.iter_generics() {
                     where_constraints
-                        .push_parsed_constraint(bounds)
-                        .map_err(|e| e.with_span(lit.span()))?;
-                } else {
-                    for g in generics.iter_generics() {
-                        where_constraints
-                            .push_constraint(g, format!("{}::Encode", crate_name))
-                            .unwrap();
-                    }
+                        .push_constraint(g, format!("{}::Encode", crate_name))
+                        .unwrap();
                 }
-                Ok(())
-            })?
+            }
+            Ok(())
+        })?;
+        if is_unit_enum {
+            impl_gen
+                .generate_const("__FIXED_SIZE_BINCODE_FIXED", "core::option::Option<usize>")
+                .with_value(|b| {
+                    b.push_parsed("core::option::Option::Some(4)")?;
+                    Ok(())
+                })?;
+        }
+        impl_gen
             .generate_fn("encode")
             .with_inline_always()
             .with_generic_deps("__E", [format!("{}::enc::Encoder", crate_name)])
@@ -223,25 +233,41 @@ impl DeriveEnum {
 
         let enum_name = generator.target_name().to_string();
 
+        let is_unit_enum =
+            !self.variants.is_empty() && self.variants.iter().all(|v| v.fields.is_none());
+
         let mut impl_for = generator.impl_for(format!("{}::Decode", crate_name));
 
         if self.attributes.decode_context.is_none() {
             impl_for = impl_for.with_impl_generics(["__Context"]);
         }
 
-        impl_for
-            .with_trait_generics([decode_context])
-            .modify_generic_constraints(|generics, where_constraints| {
-                if let Some((bounds, lit)) = (self.attributes.decode_bounds.as_ref()).or(self.attributes.bounds.as_ref()) {
-                    where_constraints.clear();
-                    where_constraints.push_parsed_constraint(bounds).map_err(|e| e.with_span(lit.span()))?;
-                } else {
-                    for g in generics.iter_generics() {
-                        where_constraints.push_constraint(g, format!("{}::Decode<__Context>", crate_name))?;
-                    }
+        let mut impl_for = impl_for.with_trait_generics([decode_context]);
+        let impl_gen = impl_for.modify_generic_constraints(|generics, where_constraints| {
+            if let Some((bounds, lit)) =
+                (self.attributes.decode_bounds.as_ref()).or(self.attributes.bounds.as_ref())
+            {
+                where_constraints.clear();
+                where_constraints
+                    .push_parsed_constraint(bounds)
+                    .map_err(|e| e.with_span(lit.span()))?;
+            } else {
+                for g in generics.iter_generics() {
+                    where_constraints
+                        .push_constraint(g, format!("{}::Decode<__Context>", crate_name))?;
                 }
-                Ok(())
-            })?
+            }
+            Ok(())
+        })?;
+        if is_unit_enum {
+            impl_gen
+                .generate_const("__FIXED_SIZE_BINCODE_FIXED", "core::option::Option<usize>")
+                .with_value(|b| {
+                    b.push_parsed("core::option::Option::Some(4)")?;
+                    Ok(())
+                })?;
+        }
+        impl_gen
             .generate_fn("decode")
             .with_inline_always()
             .with_generic_deps("__D", [format!("{}::de::Decoder<Context = {}>", crate_name, decode_context)])
@@ -325,6 +351,7 @@ impl DeriveEnum {
                 }
                 Ok(())
             })?;
+        drop(impl_for);
         self.generate_borrow_decode(generator)?;
         Ok(())
     }
@@ -344,6 +371,9 @@ impl DeriveEnum {
         // Remember to keep this mostly in sync with generate_decode
         let enum_name = generator.target_name().to_string();
 
+        let is_unit_enum =
+            !self.variants.is_empty() && self.variants.iter().all(|v| v.fields.is_none());
+
         let mut impl_for = generator
             .impl_for_with_lifetimes(format!("{}::BorrowDecode", crate_name), ["__de"])
             .with_trait_generics([decode_context]);
@@ -351,21 +381,41 @@ impl DeriveEnum {
             impl_for = impl_for.with_impl_generics(["__Context"]);
         }
 
-        impl_for
-            .modify_generic_constraints(|generics, where_constraints| {
-                if let Some((bounds, lit)) = (self.attributes.borrow_decode_bounds.as_ref()).or(self.attributes.bounds.as_ref()) {
-                    where_constraints.clear();
-                    where_constraints.push_parsed_constraint(bounds).map_err(|e| e.with_span(lit.span()))?;
-                } else {
-                    for g in generics.iter_generics() {
-                        where_constraints.push_constraint(g, format!("{}::de::BorrowDecode<'__de, {}>", crate_name, decode_context)).unwrap();
-                    }
-                    for lt in generics.iter_lifetimes() {
-                        where_constraints.push_parsed_constraint(format!("'__de: '{}", lt.ident))?;
-                    }
+        let impl_gen = impl_for.modify_generic_constraints(|generics, where_constraints| {
+            if let Some((bounds, lit)) =
+                (self.attributes.borrow_decode_bounds.as_ref()).or(self.attributes.bounds.as_ref())
+            {
+                where_constraints.clear();
+                where_constraints
+                    .push_parsed_constraint(bounds)
+                    .map_err(|e| e.with_span(lit.span()))?;
+            } else {
+                for g in generics.iter_generics() {
+                    where_constraints
+                        .push_constraint(
+                            g,
+                            format!(
+                                "{}::de::BorrowDecode<'__de, {}>",
+                                crate_name, decode_context
+                            ),
+                        )
+                        .unwrap();
                 }
-                Ok(())
-            })?
+                for lt in generics.iter_lifetimes() {
+                    where_constraints.push_parsed_constraint(format!("'__de: '{}", lt.ident))?;
+                }
+            }
+            Ok(())
+        })?;
+        if is_unit_enum {
+            impl_gen
+                .generate_const("__FIXED_SIZE_BINCODE_FIXED", "core::option::Option<usize>")
+                .with_value(|b| {
+                    b.push_parsed("core::option::Option::Some(4)")?;
+                    Ok(())
+                })?;
+        }
+        impl_gen
             .generate_fn("borrow_decode")
             .with_inline_always()
             .with_generic_deps("__D", [format!("{}::de::BorrowDecoder<'__de, Context = {}>", crate_name, decode_context)])

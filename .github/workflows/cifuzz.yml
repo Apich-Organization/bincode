@@ -81,6 +81,7 @@ jobs:
 
       - name: Run Fuzzer
         run: |
+          ulimit -s 65536
           cd fuzz
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             # Run the fuzzer 5 times, each for 1 hour (3600 seconds) instead of 1 time for 5 hours.

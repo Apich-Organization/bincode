@@ -57,7 +57,7 @@ impl VecWriter {
 }
 
 impl enc::write::Writer for VecWriter {
-    #[inline]
+    #[inline(always)]
     fn write(
         &mut self,
         bytes: &[u8],
@@ -66,7 +66,7 @@ impl enc::write::Writer for VecWriter {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn write_u8(
         &mut self,
         value: u8,
@@ -127,6 +127,76 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             core::ptr::write_unaligned(self.inner.as_mut_ptr().add(len).cast::<u128>(), value);
             self.inner.set_len(len + 16);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn as_mut_slice_for_unchecked(
+        &mut self,
+        len: usize,
+    ) -> Option<Result<*mut u8, EncodeError>> {
+        self.inner.reserve(len);
+        // SAFETY: reserve(len) ensures spare capacity of at least `len`.
+        Some(Ok(unsafe { self.inner.as_mut_ptr().add(self.inner.len()) }))
+    }
+
+    #[inline(always)]
+    unsafe fn advance_unchecked(
+        &mut self,
+        len: usize,
+    ) {
+        // SAFETY: caller reserved `len` and initialized all `len` bytes.
+        unsafe { self.inner.set_len(self.inner.len() + len) };
+    }
+
+    #[inline(always)]
+    fn write_tag_u16_be(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        self.inner.reserve(3);
+        unsafe {
+            let len = self.inner.len();
+            let p = self.inner.as_mut_ptr().add(len);
+            *p = tag;
+            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val.to_be());
+            self.inner.set_len(len + 3);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32_be(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        self.inner.reserve(5);
+        unsafe {
+            let len = self.inner.len();
+            let p = self.inner.as_mut_ptr().add(len);
+            *p = tag;
+            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val.to_be());
+            self.inner.set_len(len + 5);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64_be(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        self.inner.reserve(9);
+        unsafe {
+            let len = self.inner.len();
+            let p = self.inner.as_mut_ptr().add(len);
+            *p = tag;
+            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val.to_be());
+            self.inner.set_len(len + 9);
         }
         Ok(())
     }
@@ -217,7 +287,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::new();
@@ -264,7 +334,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::new();
@@ -344,7 +414,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::new();
@@ -388,7 +458,7 @@ where
         );
         let is_deterministic = matches!(
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::BincodeDeterministic
+            crate::config::Format::BincodeDeterministic | crate::config::Format::CborDeterministic
         );
         if !is_bincode && len == usize::MAX {
             let mut map = Self::new();
@@ -531,11 +601,166 @@ where
     }
 }
 
+struct VecWriteGuard<T> {
+    vec: Vec<T>,
+    ptr: *mut T,
+    written: usize,
+}
+
+impl<T> VecWriteGuard<T> {
+    #[inline(always)]
+    #[allow(clippy::missing_const_for_fn)]
+    fn new(mut vec: Vec<T>) -> Self {
+        let ptr = vec.as_mut_ptr();
+        Self { vec, ptr, written: 0 }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::missing_const_for_fn)]
+    unsafe fn push_unchecked(
+        &mut self,
+        val: T,
+    ) {
+        // SAFETY: caller ensures `self.written < self.vec.capacity()`.
+        unsafe { core::ptr::write(self.ptr.add(self.written), val) };
+        self.written += 1;
+    }
+
+    #[inline(always)]
+    fn finish(mut self) -> Vec<T> {
+        // SAFETY: `self.written` elements were initialized into `self.vec`.
+        unsafe { self.vec.set_len(self.written) };
+        let vec = core::mem::take(&mut self.vec);
+        core::mem::forget(self);
+        vec
+    }
+}
+
+impl<T> Drop for VecWriteGuard<T> {
+    fn drop(&mut self) {
+        // SAFETY: `self.written` elements were initialized before any early return or panic.
+        unsafe { self.vec.set_len(self.written) };
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn decode_vec_cbor_indefinite<Context, T: Decode<Context>, D: Decoder<Context = Context>>(
+    decoder: &mut D,
+    is_u8: bool,
+    major: u8,
+) -> Result<Vec<T>, DecodeError> {
+    let mut vec: Vec<T> = Vec::new();
+    if is_u8 && major == 2 {
+        while decoder.reader().peek_u8() != Some(0xFF) {
+            let chunk_len = decoder.decode_byte_slice_len()?;
+            if chunk_len == usize::MAX {
+                return crate::error::cold_decode_error_invalid_cbor_info(31);
+            }
+            decoder.claim_bytes_read(chunk_len)?;
+            let start = vec.len();
+            // SAFETY: T is u8/i8 and reserve provides space for chunk_len bytes.
+            // read_uninit initializes the entire chunk before set_len exposes it as T.
+            unsafe {
+                vec.reserve(chunk_len);
+                let ptr = vec.as_mut_ptr().add(start).cast::<u8>();
+                let slice = core::slice::from_raw_parts_mut(ptr.cast(), chunk_len);
+                crate::de::read::read_uninit(decoder.reader(), slice)?;
+                vec.set_len(start + chunk_len);
+            }
+        }
+    } else {
+        while decoder.reader().peek_u8() != Some(0xFF) {
+            crate::de::claim_indefinite_item::<T, _>(decoder)?;
+            vec.push(T::decode(decoder)?);
+        }
+    }
+    decoder.reader().read_u8()?; // consume 0xFF
+    Ok(vec)
+}
+
+#[cold]
+#[inline(never)]
+fn borrow_decode_vec_cbor_indefinite<
+    'de,
+    Context,
+    T: BorrowDecode<'de, Context>,
+    D: BorrowDecoder<'de, Context = Context>,
+>(
+    decoder: &mut D,
+    is_u8: bool,
+    major: u8,
+) -> Result<Vec<T>, DecodeError> {
+    let mut vec: Vec<T> = Vec::new();
+    if is_u8 && major == 2 {
+        while decoder.reader().peek_u8() != Some(0xFF) {
+            let chunk_len = decoder.decode_byte_slice_len()?;
+            if chunk_len == usize::MAX {
+                return crate::error::cold_decode_error_invalid_cbor_info(31);
+            }
+            decoder.claim_bytes_read(chunk_len)?;
+            let start = vec.len();
+            // SAFETY: T is u8/i8 and reserve provides space for chunk_len bytes.
+            // read_uninit initializes the entire chunk before set_len exposes it as T.
+            unsafe {
+                vec.reserve(chunk_len);
+                let ptr = vec.as_mut_ptr().add(start).cast::<u8>();
+                let slice = core::slice::from_raw_parts_mut(ptr.cast(), chunk_len);
+                crate::de::read::read_uninit(decoder.reader(), slice)?;
+                vec.set_len(start + chunk_len);
+            }
+        }
+    } else {
+        while decoder.reader().peek_u8() != Some(0xFF) {
+            crate::de::claim_indefinite_item::<T, _>(decoder)?;
+            vec.push(T::borrow_decode(decoder)?);
+        }
+    }
+    decoder.reader().read_u8()?; // consume 0xFF
+    Ok(vec)
+}
+
+#[cold]
+#[inline(never)]
+fn decode_string_cbor_indefinite<D: Decoder>(decoder: &mut D) -> Result<String, DecodeError> {
+    let mut vec = Vec::<u8>::new();
+    while decoder.reader().peek_u8() != Some(0xFF) {
+        let chunk_len = decoder.decode_str_len()?;
+        if chunk_len == usize::MAX {
+            return crate::error::cold_decode_error_invalid_cbor_info(31);
+        }
+        decoder.claim_bytes_read(chunk_len)?;
+        let start = vec.len();
+        vec.reserve(chunk_len);
+        // SAFETY: reserve provides space for chunk_len bytes, and read_uninit
+        // initializes the entire chunk before set_len exposes it.
+        unsafe {
+            let ptr = vec.as_mut_ptr().add(start).cast();
+            let slice = core::slice::from_raw_parts_mut(ptr, chunk_len);
+            crate::de::read::read_uninit(decoder.reader(), slice)?;
+            vec.set_len(start + chunk_len);
+        }
+        if let Err(e) = core::str::from_utf8(&vec[start..]) {
+            return crate::error::cold_decode_error_utf8(e);
+        }
+    }
+    decoder.reader().read_u8()?; // consume 0xFF
+    String::from_utf8(vec)
+        .map_err(|e| crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err())
+}
+
+#[cold]
+#[inline(never)]
+fn string_from_utf8_slow(bytes: Vec<u8>) -> Result<String, DecodeError> {
+    String::from_utf8(bytes)
+        .map_err(|e| crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err())
+}
+
 impl<Context, T> Decode<Context> for Vec<T>
 where
     T: Decode<Context>,
 {
-    #[inline]
+    #[inline(always)]
     #[allow(clippy::too_many_lines)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let is_u8 = unty::type_equal::<T, u8>() || unty::type_equal::<T, i8>();
@@ -549,31 +774,11 @@ where
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        if !is_bincode && len == usize::MAX {
-            let mut vec = Self::new();
-            if is_u8 && major == 2 {
-                while decoder.reader().peek_u8() != Some(0xFF) {
-                    let chunk_len = decoder.decode_byte_slice_len()?;
-                    decoder.claim_bytes_read(chunk_len)?;
-                    let start = vec.len();
-                    // SAFETY: T is u8/i8 and reserve provides space for chunk_len bytes.
-                    // read_uninit initializes the entire chunk before set_len exposes it as T.
-                    unsafe {
-                        vec.reserve(chunk_len);
-                        let ptr = vec.as_mut_ptr().add(start).cast::<u8>();
-                        let slice = core::slice::from_raw_parts_mut(ptr.cast(), chunk_len);
-                        crate::de::read::read_uninit(decoder.reader(), slice)?;
-                        vec.set_len(start + chunk_len);
-                    }
-                }
-            } else {
-                while decoder.reader().peek_u8() != Some(0xFF) {
-                    crate::de::claim_indefinite_item::<T, _>(decoder)?;
-                    vec.push(T::decode(decoder)?);
-                }
-            }
-            decoder.reader().read_u8()?; // consume 0xFF
-            return Ok(vec);
+        if !is_bincode && crate::utils::is_unlikely!(len == usize::MAX) {
+            return decode_vec_cbor_indefinite(decoder, is_u8, major);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
 
         decoder.claim_container_read::<T>(len)?;
@@ -584,26 +789,11 @@ where
             | Endianness::Big => cfg!(target_endian = "big"),
         };
 
-        let is_bincode = matches!(
-            <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
-        );
-
-        if is_bincode
-            && (is_u8
-                || (is_fixed
-                    && is_native_endian
-                    && (unty::type_equal::<T, u16>()
-                        || unty::type_equal::<T, i16>()
-                        || unty::type_equal::<T, u32>()
-                        || unty::type_equal::<T, i32>()
-                        || unty::type_equal::<T, u64>()
-                        || unty::type_equal::<T, i64>()
-                        || unty::type_equal::<T, u128>()
-                        || unty::type_equal::<T, i128>()
-                        || unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>())))
-            || (!is_bincode && is_u8 && major == 2)
+        if crate::utils::is_pod_bulk_copy::<D::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) || (!is_bincode && is_u8 && major == 2)
         {
             let mut vec = Self::with_capacity(len);
             // SAFETY: the allocation holds len primitive values with no invalid bit patterns.
@@ -617,6 +807,34 @@ where
             }
             Ok(vec)
         } else {
+            if is_bincode
+                && <D::C as crate::config::InternalLimitConfig>::LIMIT.is_none()
+                && let Some(elem_size) = crate::utils::fixed_wire_size::<D::C>(
+                    T::__FIXED_SIZE_BINCODE_FIXED,
+                    T::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(total) = len.checked_mul(elem_size)
+                && let Some(res) = decoder.reader().as_slice_for_unchecked(total)
+            {
+                let ptr = res?;
+                let mut guard = VecWriteGuard::new(Self::with_capacity(len));
+                let config = *decoder.config();
+                // SAFETY: `as_slice_for_unchecked(total)` succeeded and each element
+                // reads exactly `elem_size` bytes.
+                let mut unchecked_dec = crate::de::UncheckedDecoder {
+                    reader: unsafe { crate::de::read::UncheckedSliceReader::new(ptr) },
+                    config,
+                    context: decoder.context(),
+                };
+                for _ in 0..len {
+                    // SAFETY: `guard` has capacity `len`.
+                    unsafe { guard.push_unchecked(T::decode(&mut unchecked_dec)?) };
+                }
+                // SAFETY: all `len` elements succeeded, consuming `total` bytes.
+                unsafe { decoder.reader().advance_unchecked(total) };
+                return Ok(guard.finish());
+            }
+
             let is_varint = matches!(D::C::INT_ENCODING, IntEncoding::Variable) && is_bincode;
             let mut vec = Self::with_capacity(len);
             let mut i = 0;
@@ -777,11 +995,14 @@ where
                 }
             }
 
+            let mut guard = VecWriteGuard::new(vec);
+            guard.written = i;
             for _ in i..len {
                 decoder.unclaim_bytes_read(core::mem::size_of::<T>());
-                vec.push(T::decode(decoder)?);
+                // SAFETY: `guard` was allocated with `Self::with_capacity(len)`.
+                unsafe { guard.push_unchecked(T::decode(decoder)?) };
             }
-            Ok(vec)
+            Ok(guard.finish())
         }
     }
 }
@@ -790,7 +1011,7 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for Vec<T>
 where
     T: BorrowDecode<'de, Context>,
 {
-    #[inline]
+    #[inline(always)]
     #[allow(clippy::too_many_lines)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -806,62 +1027,26 @@ where
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        if !is_bincode && len == usize::MAX {
-            let mut vec = Self::new();
-            if is_u8 && major == 2 {
-                while decoder.reader().peek_u8() != Some(0xFF) {
-                    let chunk_len = decoder.decode_byte_slice_len()?;
-                    decoder.claim_bytes_read(chunk_len)?;
-                    let start = vec.len();
-                    // SAFETY: T is u8/i8 and reserve provides space for chunk_len bytes.
-                    // read_uninit initializes the entire chunk before set_len exposes it as T.
-                    unsafe {
-                        vec.reserve(chunk_len);
-                        let ptr = vec.as_mut_ptr().add(start).cast::<u8>();
-                        let slice = core::slice::from_raw_parts_mut(ptr.cast(), chunk_len);
-                        crate::de::read::read_uninit(decoder.reader(), slice)?;
-                        vec.set_len(start + chunk_len);
-                    }
-                }
-            } else {
-                while decoder.reader().peek_u8() != Some(0xFF) {
-                    crate::de::claim_indefinite_item::<T, _>(decoder)?;
-                    vec.push(T::borrow_decode(decoder)?);
-                }
-            }
-            decoder.reader().read_u8()?; // consume 0xFF
-            return Ok(vec);
+        if !is_bincode && crate::utils::is_unlikely!(len == usize::MAX) {
+            return borrow_decode_vec_cbor_indefinite(decoder, is_u8, major);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
 
         decoder.claim_container_read::<T>(len)?;
 
-        let is_u8 = unty::type_equal::<T, u8>() || unty::type_equal::<T, i8>();
         let is_fixed = matches!(D::C::INT_ENCODING, IntEncoding::Fixed);
         let is_native_endian = match D::C::ENDIAN {
             | Endianness::Little => cfg!(target_endian = "little"),
             | Endianness::Big => cfg!(target_endian = "big"),
         };
 
-        let is_bincode = matches!(
-            <D::C as crate::config::InternalFormatConfig>::FORMAT,
-            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
-        );
-
-        if is_bincode
-            && (is_u8
-                || (is_fixed
-                    && is_native_endian
-                    && (unty::type_equal::<T, u16>()
-                        || unty::type_equal::<T, i16>()
-                        || unty::type_equal::<T, u32>()
-                        || unty::type_equal::<T, i32>()
-                        || unty::type_equal::<T, u64>()
-                        || unty::type_equal::<T, i64>()
-                        || unty::type_equal::<T, u128>()
-                        || unty::type_equal::<T, i128>()
-                        || unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>())))
-            || (!is_bincode && is_u8 && major == 2)
+        if crate::utils::is_pod_bulk_copy::<D::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) || (!is_bincode && is_u8 && major == 2)
         {
             let mut vec = Self::with_capacity(len);
             // SAFETY: the allocation holds len primitive values with no invalid bit patterns.
@@ -875,6 +1060,34 @@ where
             }
             Ok(vec)
         } else {
+            if is_bincode
+                && <D::C as crate::config::InternalLimitConfig>::LIMIT.is_none()
+                && let Some(elem_size) = crate::utils::fixed_wire_size::<D::C>(
+                    T::__FIXED_SIZE_BINCODE_FIXED,
+                    T::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(total) = len.checked_mul(elem_size)
+                && let Some(res) = decoder.reader().as_slice_for_unchecked(total)
+            {
+                let ptr = res?;
+                let mut guard = VecWriteGuard::new(Self::with_capacity(len));
+                let config = *decoder.config();
+                // SAFETY: `as_slice_for_unchecked(total)` succeeded and each element
+                // reads exactly `elem_size` bytes.
+                let mut unchecked_dec = crate::de::UncheckedDecoder {
+                    reader: unsafe { crate::de::read::UncheckedSliceReader::<'de>::new(ptr) },
+                    config,
+                    context: decoder.context(),
+                };
+                for _ in 0..len {
+                    // SAFETY: `guard` has capacity `len`.
+                    unsafe { guard.push_unchecked(T::borrow_decode(&mut unchecked_dec)?) };
+                }
+                // SAFETY: all `len` elements succeeded, consuming `total` bytes.
+                unsafe { decoder.reader().advance_unchecked(total) };
+                return Ok(guard.finish());
+            }
+
             let is_varint = matches!(D::C::INT_ENCODING, IntEncoding::Variable) && is_bincode;
             let mut vec = Self::with_capacity(len);
             let mut i = 0;
@@ -1030,10 +1243,13 @@ where
                 }
             }
 
+            let mut guard = VecWriteGuard::new(vec);
+            guard.written = i;
             for _ in i..len {
-                vec.push(T::borrow_decode(decoder)?);
+                // SAFETY: `guard` was allocated with `Self::with_capacity(len)`.
+                unsafe { guard.push_unchecked(T::borrow_decode(decoder)?) };
             }
-            Ok(vec)
+            Ok(guard.finish())
         }
     }
 }
@@ -1042,44 +1258,62 @@ impl<T> Encode for Vec<T>
 where
     T: Encode,
 {
-    #[inline]
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        let is_u8 = unty::type_equal::<T, u8>() || unty::type_equal::<T, i8>();
         let is_bincode = matches!(
             <E::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        let is_fixed = matches!(E::C::INT_ENCODING, IntEncoding::Fixed);
-        let is_native_endian = match E::C::ENDIAN {
-            | Endianness::Little => cfg!(target_endian = "little"),
-            | Endianness::Big => cfg!(target_endian = "big"),
-        };
 
         encoder.encode_slice_len(self.len())?;
-        if is_bincode
-            && (is_u8
-                || (is_native_endian
-                    && (unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>()
-                        || (is_fixed
-                            && (unty::type_equal::<T, u16>()
-                                || unty::type_equal::<T, i16>()
-                                || unty::type_equal::<T, u32>()
-                                || unty::type_equal::<T, i32>()
-                                || unty::type_equal::<T, u64>()
-                                || unty::type_equal::<T, i64>()
-                                || unty::type_equal::<T, u128>()
-                                || unty::type_equal::<T, i128>())))))
-        {
+        if self.is_empty() {
+            return Ok(());
+        }
+        if crate::utils::is_pod_bulk_copy::<E::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
             let bytes_to_copy = self.len() * core::mem::size_of::<T>();
-            // SAFETY: T is a primitive type (pod), so it's safe to copy its bytes.
+            if encoder.writer().write_fixed_size_hint(bytes_to_copy) {
+                return Ok(());
+            }
+            // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
             unsafe {
                 let slice_ptr = self.as_ptr().cast::<u8>();
                 let slice = core::slice::from_raw_parts(slice_ptr, bytes_to_copy);
                 encoder.writer().write(slice)?;
+            }
+        } else if is_bincode
+            && let Some(elem_size) = crate::utils::fixed_wire_size::<E::C>(
+                T::__FIXED_SIZE_BINCODE_FIXED,
+                T::__FIXED_SIZE_BINCODE_VARINT,
+            )
+            && let Some(total) = self.len().checked_mul(elem_size)
+        {
+            if encoder.writer().write_fixed_size_hint(total) {
+                return Ok(());
+            }
+            if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                let ptr = res?;
+                // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each element
+                // writes exactly `elem_size` bytes.
+                let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                    unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                    *encoder.config(),
+                );
+                for item in self {
+                    item.encode(&mut unchecked_enc)?;
+                }
+                // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
             }
         } else {
             for item in self {
@@ -1098,15 +1332,11 @@ impl<Context> Decode<Context> for String {
             <D::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        if !is_bincode && len == usize::MAX {
-            let mut vec = Vec::new();
-            while decoder.reader().peek_u8() != Some(0xFF) {
-                vec.push(u8::decode(decoder)?);
-            }
-            decoder.reader().read_u8()?; // consume 0xFF
-            return Self::from_utf8(vec).map_err(|e| {
-                crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err()
-            });
+        if !is_bincode && crate::utils::is_unlikely!(len == usize::MAX) {
+            return decode_string_cbor_indefinite(decoder);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
         decoder.claim_container_read::<u8>(len)?;
         let mut bytes = Vec::with_capacity(len);
@@ -1115,8 +1345,12 @@ impl<Context> Decode<Context> for String {
         unsafe {
             bytes.set_len(len);
         }
-        Self::from_utf8(bytes)
-            .map_err(|e| crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err())
+        if crate::utils::is_likely!(crate::utils::is_ascii_fast(&bytes)) {
+            // SAFETY: `is_ascii_fast(&bytes)` verified all bytes are `< 0x80`, which is valid UTF-8.
+            Ok(unsafe { Self::from_utf8_unchecked(bytes) })
+        } else {
+            string_from_utf8_slow(bytes)
+        }
     }
 }
 impl_borrow_decode!(String);
