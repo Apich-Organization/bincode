@@ -344,6 +344,9 @@ where
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
         }
+        if len == 0 {
+            return Ok(Self::new());
+        }
         decoder.claim_container_read::<(K, V)>(len)?;
 
         let mut map = Self::new();
@@ -390,6 +393,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
@@ -470,6 +476,9 @@ where
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
         }
+        if len == 0 {
+            return Ok(Self::new());
+        }
         decoder.claim_container_read::<T>(len)?;
 
         let mut map = Self::new();
@@ -513,6 +522,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
         decoder.claim_container_read::<T>(len)?;
 
@@ -917,23 +929,10 @@ where
                                 let ptr = v.as_mut_ptr();
                                 for j in 0..len {
                                     // Architecture-specific prefetching for large batches
-                                    #[cfg(target_arch = "x86_64")]
-                                    unsafe {
-                                    if j % 8 == 0 && reader.remaining() > 64 {
-                                        core::arch::x86_64::_mm_prefetch(
-                                            reader.as_ptr().add(64).cast::<i8>(),
-                                            core::arch::x86_64::_MM_HINT_T0,
-                                        );
-                                    }
-                                    }
-                                    #[cfg(target_arch = "aarch64")]
-                                    unsafe {
-                                        if j % 8 == 0 && reader.remaining() > 64 {
-                                            core::arch::asm!(
-                                                "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.as_ptr().add(64),
-                                                options(nostack, preserves_flags, readonly)
-                                            );
+                                    if j.trailing_zeros() >= 3 && reader.remaining() > 64 {
+                                        // SAFETY: `reader.remaining() > 64`, prefetch is a non-faulting hint.
+                                        unsafe {
+                                            crate::utils::prefetch_read(reader.as_ptr().add(64));
                                         }
                                     }
 
@@ -1168,25 +1167,12 @@ where
                             let ptr = v.as_mut_ptr();
                             for j in 0..len {
                                 // Architecture-specific prefetching for large batches
-                                #[cfg(target_arch = "x86_64")]
-                                unsafe {
-                                    if j % 8 == 0 && reader.remaining() > 64 {
-                                        core::arch::x86_64::_mm_prefetch(
-                                            reader.as_ptr().add(64).cast::<i8>(),
-                                            core::arch::x86_64::_MM_HINT_T0,
-                                        );
+                                if j.trailing_zeros() >= 3 && reader.remaining() > 64 {
+                                    // SAFETY: `reader.remaining() > 64`, prefetch is a non-faulting hint.
+                                    unsafe {
+                                        crate::utils::prefetch_read(reader.as_ptr().add(64));
                                     }
                                 }
-                                    #[cfg(target_arch = "aarch64")]
-                                    unsafe {
-                                        if j % 8 == 0 && reader.remaining() > 64 {
-                                            core::arch::asm!(
-                                                "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.as_ptr().add(64),
-                                                options(nostack, preserves_flags, readonly)
-                                            );
-                                        }
-                                    }
                                 unsafe {
                                     core::ptr::write(
                                         ptr.add(j),

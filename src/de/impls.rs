@@ -428,6 +428,9 @@ impl<'a, 'de: 'a, Context> BorrowDecode<'de, Context> for &'a [u8] {
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
         let len = decoder.decode_byte_slice_len()?;
+        if len == 0 {
+            return Ok(&[]);
+        }
         decoder.claim_bytes_read(len)?;
         decoder.borrow_reader().take_bytes(len)
     }
@@ -439,6 +442,9 @@ impl<'a, 'de: 'a, Context> BorrowDecode<'de, Context> for &'a str {
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
         let len = decoder.decode_str_len()?;
+        if len == 0 {
+            return Ok("");
+        }
         decoder.claim_bytes_read(len)?;
         let slice = decoder.borrow_reader().take_bytes(len)?;
         crate::utils::from_utf8_fast(slice)

@@ -808,7 +808,7 @@ where
     V: Decode<Context>,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let len = decoder.decode_map_len()?;
         let is_bincode = matches!(
@@ -829,6 +829,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
@@ -855,7 +858,7 @@ where
     V: BorrowDecode<'de, Context>,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -878,6 +881,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
@@ -904,7 +910,7 @@ where
     T: Decode<Context> + Eq + Hash,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let len = decoder.decode_slice_len()?;
         let is_bincode = matches!(
@@ -924,6 +930,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<T>(len)?;
 
@@ -949,7 +958,7 @@ where
     T: BorrowDecode<'de, Context> + Eq + Hash,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -971,6 +980,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<T>(len)?;
 

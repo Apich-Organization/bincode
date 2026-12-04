@@ -434,23 +434,60 @@ pub(crate) fn encode_byte_slice<W: Writer, C: Config>(
 }
 
 #[inline(always)]
+#[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
 fn encode_bytes_with_major<W: Writer>(
     writer: &mut W,
     major: u8,
     bytes: &[u8],
 ) -> Result<(), EncodeError> {
     let len = bytes.len();
-    if crate::utils::is_likely!(len <= 23)
-        && let Some(res) = writer.as_mut_slice_for_unchecked(1 + len)
-    {
-        let ptr = res?;
-        // SAFETY: `as_mut_slice_for_unchecked(1 + len)` guarantees `1 + len` writable bytes.
-        unsafe {
-            *ptr = (major << 5) | (len as u8);
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(1), len);
-            writer.advance_unchecked(1 + len);
+    if len == 0 {
+        return writer.write_u8(major << 5);
+    }
+    let hdr = if crate::utils::is_likely!(len <= 23) {
+        1usize
+    } else if len <= 0xFF {
+        2usize
+    } else if len <= 0xFFFF {
+        3usize
+    } else if u32::try_from(len).is_ok() {
+        5usize
+    } else {
+        9usize
+    };
+    if let Some(total) = len.checked_add(hdr) {
+        if writer.write_fixed_size_hint(total) {
+            return Ok(());
         }
-        return Ok(());
+        if let Some(res) = writer.as_mut_slice_for_unchecked(total) {
+            let ptr = res?;
+            let major_shifted = major << 5;
+            // SAFETY: `as_mut_slice_for_unchecked(total)` guarantees `hdr + len` writable bytes.
+            unsafe {
+                match hdr {
+                    | 1 => *ptr = major_shifted | (len as u8),
+                    | 2 => {
+                        *ptr = major_shifted | 0x18;
+                        *ptr.add(1) = len as u8;
+                    },
+                    | 3 => {
+                        *ptr = major_shifted | 0x19;
+                        core::ptr::write_unaligned(ptr.add(1).cast::<u16>(), (len as u16).to_be());
+                    },
+                    | 5 => {
+                        *ptr = major_shifted | 0x1A;
+                        core::ptr::write_unaligned(ptr.add(1).cast::<u32>(), (len as u32).to_be());
+                    },
+                    | _ => {
+                        *ptr = major_shifted | 0x1B;
+                        core::ptr::write_unaligned(ptr.add(1).cast::<u64>(), (len as u64).to_be());
+                    },
+                }
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(hdr), len);
+                writer.advance_unchecked(total);
+            }
+            return Ok(());
+        }
     }
     encode_header(writer, major, len as u64)?;
     writer.write(bytes)

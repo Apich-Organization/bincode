@@ -432,7 +432,7 @@ impl<T> Encode for [T]
 where
     T: Encode,
 {
-    #[inline]
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -446,6 +446,9 @@ where
         }
 
         super::encode_slice_len(encoder, self.len())?;
+        if self.is_empty() {
+            return Ok(());
+        }
 
         if crate::utils::is_pod_bulk_copy::<E::C>(
             T::__IS_POD_NATIVE_FIXED,

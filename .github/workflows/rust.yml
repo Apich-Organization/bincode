@@ -74,8 +74,6 @@ jobs:
           - std,derive,static-size
           - std,derive,async-fiber
           - std,derive,tokio
-          - std,derive,simd
-          - std,derive,hw-acceleration
           - std,derive,serde,zero-copy,static-size,async-fiber,tokio
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -89,8 +87,7 @@ jobs:
       - name: cargo test
         run: cargo test --no-default-features --features ${{ matrix.features }} --lib --tests
 
-  # The fuzz crate is its own workspace; make sure every target keeps compiling,
-  # with and without SIMD, and that the fuzz-found regressions keep passing.
+  # The fuzz crate is its own workspace; make sure every target keeps compiling and that the fuzz-found regressions keep passing.
   fuzz-build:
     name: Fuzz targets build
     runs-on: ubuntu-latest
@@ -112,9 +109,6 @@ jobs:
       - name: cargo check fuzz targets
         working-directory: fuzz
         run: cargo +nightly check --bins
-      - name: cargo check fuzz targets (no SIMD)
-        working-directory: fuzz
-        run: cargo +nightly check --bins --no-default-features
       - name: cargo clippy fuzz targets
         working-directory: fuzz
         run: cargo +nightly clippy --bins

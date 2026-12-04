@@ -918,7 +918,8 @@ where
 #[allow(
     unsafe_code,
     clippy::arithmetic_side_effects,
-    clippy::cast_possible_truncation
+    clippy::cast_possible_truncation,
+    clippy::too_many_lines
 )]
 fn encode_bincode_bytes<E: Encoder + ?Sized>(
     encoder: &mut E,
@@ -927,23 +928,27 @@ fn encode_bincode_bytes<E: Encoder + ?Sized>(
     use crate::config::Endianness;
     use crate::config::IntEncoding;
 
+    let len = bytes.len();
     match <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING {
         | IntEncoding::Fixed => {
-            if let Some(total) = bytes.len().checked_add(8) {
+            if len == 0 {
+                return encoder.writer().write_u64(0);
+            }
+            if let Some(total) = len.checked_add(8) {
                 if encoder.writer().write_fixed_size_hint(total) {
                     return Ok(());
                 }
                 if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
                     let ptr = res?;
-                    let len_u64 = bytes.len() as u64;
+                    let len_u64 = len as u64;
                     let raw = match <E::C as crate::config::InternalEndianConfig>::ENDIAN {
                         | Endianness::Little => len_u64.to_le(),
                         | Endianness::Big => len_u64.to_be(),
                     };
-                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `8 + bytes.len()` bytes.
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `8 + len` bytes.
                     unsafe {
                         core::ptr::write_unaligned(ptr.cast::<u64>(), raw);
-                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(8), bytes.len());
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(8), len);
                         encoder.writer().advance_unchecked(total);
                     }
                     return Ok(());
@@ -951,17 +956,55 @@ fn encode_bincode_bytes<E: Encoder + ?Sized>(
             }
         },
         | IntEncoding::Variable => {
-            if crate::utils::is_likely!(bytes.len() <= 250) {
-                let total = 1 + bytes.len();
+            if len == 0 {
+                return encoder.writer().write_u8(0);
+            }
+            let hdr = if crate::utils::is_likely!(len <= 250) {
+                1usize
+            } else if u16::try_from(len).is_ok() {
+                3usize
+            } else if u32::try_from(len).is_ok() {
+                5usize
+            } else {
+                9usize
+            };
+            if let Some(total) = len.checked_add(hdr) {
                 if encoder.writer().write_fixed_size_hint(total) {
                     return Ok(());
                 }
                 if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
                     let ptr = res?;
-                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `1 + bytes.len()` bytes.
+                    let endian = <E::C as crate::config::InternalEndianConfig>::ENDIAN;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `hdr + len` bytes.
                     unsafe {
-                        *ptr = bytes.len() as u8;
-                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(1), bytes.len());
+                        match hdr {
+                            | 1 => *ptr = len as u8,
+                            | 3 => {
+                                *ptr = 251;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u16).to_le(),
+                                    | Endianness::Big => (len as u16).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u16>(), v);
+                            },
+                            | 5 => {
+                                *ptr = 252;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u32).to_le(),
+                                    | Endianness::Big => (len as u32).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u32>(), v);
+                            },
+                            | _ => {
+                                *ptr = 253;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u64).to_le(),
+                                    | Endianness::Big => (len as u64).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u64>(), v);
+                            },
+                        }
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(hdr), len);
                         encoder.writer().advance_unchecked(total);
                     }
                     return Ok(());
@@ -969,7 +1012,7 @@ fn encode_bincode_bytes<E: Encoder + ?Sized>(
             }
         },
     }
-    encoder.encode_slice_len(bytes.len())?;
+    encoder.encode_slice_len(len)?;
     encoder.writer().write(bytes)
 }
 

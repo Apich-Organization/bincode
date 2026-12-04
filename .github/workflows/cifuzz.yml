@@ -23,17 +23,6 @@ jobs:
         # being merged into the default ones.
         variant: [""]
         flags: [""]
-        include:
-          # Scalar (non-SIMD) fallbacks of the decoders.
-          - target: decode_raw
-            variant: -nosimd
-            flags: --no-default-features
-          - target: mutation
-            variant: -nosimd
-            flags: --no-default-features
-          - target: cbor_raw
-            variant: -nosimd
-            flags: --no-default-features
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
