@@ -10,226 +10,6 @@ use crate::de::read::Reader;
 use crate::error::DecodeError;
 use crate::error::IntegerType;
 
-#[inline(never)]
-#[cold]
-fn deserialize_varint_cold_u16<R>(
-    read: &mut R,
-    endian: Endianness,
-) -> Result<u16, DecodeError>
-where
-    R: Reader,
-{
-    let mut bytes = [0u8; 1];
-    read.read(&mut bytes)?;
-    match bytes[0] {
-        | byte @ 0..=SINGLE_BYTE_MAX => Ok(u16::from(byte)),
-        | U16_BYTE => {
-            let mut bytes = [0u8; 2];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u16>()) };
-            Ok(match endian {
-                | Endianness::Big => u16::from_be(val),
-                | Endianness::Little => u16::from_le(val),
-            })
-        },
-        | U32_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U32),
-        | U64_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U64),
-        | U128_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U128),
-        | _ => invalid_varint_discriminant(IntegerType::U16, IntegerType::Reserved),
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn deserialize_varint_cold_u32<R>(
-    read: &mut R,
-    endian: Endianness,
-) -> Result<u32, DecodeError>
-where
-    R: Reader,
-{
-    let mut bytes = [0u8; 1];
-    read.read(&mut bytes)?;
-    match bytes[0] {
-        | byte @ 0..=SINGLE_BYTE_MAX => Ok(u32::from(byte)),
-        | U16_BYTE => {
-            let mut bytes = [0u8; 2];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u16>()) };
-            Ok(match endian {
-                | Endianness::Big => u32::from(u16::from_be(val)),
-                | Endianness::Little => u32::from(u16::from_le(val)),
-            })
-        },
-        | U32_BYTE => {
-            let mut bytes = [0u8; 4];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u32>()) };
-            Ok(match endian {
-                | Endianness::Big => u32::from_be(val),
-                | Endianness::Little => u32::from_le(val),
-            })
-        },
-        | U64_BYTE => invalid_varint_discriminant(IntegerType::U32, IntegerType::U64),
-        | U128_BYTE => invalid_varint_discriminant(IntegerType::U32, IntegerType::U128),
-        | _ => invalid_varint_discriminant(IntegerType::U32, IntegerType::Reserved),
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn deserialize_varint_cold_u64<R>(
-    read: &mut R,
-    endian: Endianness,
-) -> Result<u64, DecodeError>
-where
-    R: Reader,
-{
-    let mut bytes = [0u8; 1];
-    read.read(&mut bytes)?;
-    match bytes[0] {
-        | byte @ 0..=SINGLE_BYTE_MAX => Ok(u64::from(byte)),
-        | U16_BYTE => {
-            let mut bytes = [0u8; 2];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u16>()) };
-            Ok(match endian {
-                | Endianness::Big => u64::from(u16::from_be(val)),
-                | Endianness::Little => u64::from(u16::from_le(val)),
-            })
-        },
-        | U32_BYTE => {
-            let mut bytes = [0u8; 4];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u32>()) };
-            Ok(match endian {
-                | Endianness::Big => u64::from(u32::from_be(val)),
-                | Endianness::Little => u64::from(u32::from_le(val)),
-            })
-        },
-        | U64_BYTE => {
-            let mut bytes = [0u8; 8];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u64>()) };
-            Ok(match endian {
-                | Endianness::Big => u64::from_be(val),
-                | Endianness::Little => u64::from_le(val),
-            })
-        },
-        | U128_BYTE => invalid_varint_discriminant(IntegerType::U64, IntegerType::U128),
-        | _ => invalid_varint_discriminant(IntegerType::U64, IntegerType::Reserved),
-    }
-}
-
-#[cfg(feature = "alloc")]
-#[inline(never)]
-#[cold]
-fn deserialize_varint_cold_usize<R>(
-    read: &mut R,
-    endian: Endianness,
-) -> Result<usize, DecodeError>
-where
-    R: Reader,
-{
-    let mut bytes = [0u8; 1];
-    read.read(&mut bytes)?;
-    match bytes[0] {
-        | byte @ 0..=SINGLE_BYTE_MAX => Ok(byte as usize),
-        | U16_BYTE => {
-            let mut bytes = [0u8; 2];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u16>()) };
-            Ok(match endian {
-                | Endianness::Big => u16::from_be(val) as usize,
-                | Endianness::Little => u16::from_le(val) as usize,
-            })
-        },
-        | U32_BYTE => {
-            let mut bytes = [0u8; 4];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u32>()) };
-            Ok(match endian {
-                | Endianness::Big => u32::from_be(val) as usize,
-                | Endianness::Little => u32::from_le(val) as usize,
-            })
-        },
-        | U64_BYTE => {
-            let mut bytes = [0u8; 8];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u64>()) };
-            Ok(match endian {
-                | Endianness::Big => {
-                    let v = u64::from_be(val);
-                    usize::try_from(v).map_err(|_| {
-                        crate::error::cold_decode_error_outside_usize_range::<()>(v).unwrap_err()
-                    })?
-                },
-                | Endianness::Little => {
-                    let v = u64::from_le(val);
-                    usize::try_from(v).map_err(|_| {
-                        crate::error::cold_decode_error_outside_usize_range::<()>(v).unwrap_err()
-                    })?
-                },
-            })
-        },
-        | U128_BYTE => invalid_varint_discriminant(IntegerType::Usize, IntegerType::U128),
-        | _ => invalid_varint_discriminant(IntegerType::Usize, IntegerType::Reserved),
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn deserialize_varint_cold_u128<R>(
-    read: &mut R,
-    endian: Endianness,
-) -> Result<u128, DecodeError>
-where
-    R: Reader,
-{
-    let mut bytes = [0u8; 1];
-    read.read(&mut bytes)?;
-    match bytes[0] {
-        | byte @ 0..=SINGLE_BYTE_MAX => Ok(u128::from(byte)),
-        | U16_BYTE => {
-            let mut bytes = [0u8; 2];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u16>()) };
-            Ok(match endian {
-                | Endianness::Big => u128::from(u16::from_be(val)),
-                | Endianness::Little => u128::from(u16::from_le(val)),
-            })
-        },
-        | U32_BYTE => {
-            let mut bytes = [0u8; 4];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u32>()) };
-            Ok(match endian {
-                | Endianness::Big => u128::from(u32::from_be(val)),
-                | Endianness::Little => u128::from(u32::from_le(val)),
-            })
-        },
-        | U64_BYTE => {
-            let mut bytes = [0u8; 8];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u64>()) };
-            Ok(match endian {
-                | Endianness::Big => u128::from(u64::from_be(val)),
-                | Endianness::Little => u128::from(u64::from_le(val)),
-            })
-        },
-        | U128_BYTE => {
-            let mut bytes = [0u8; 16];
-            read.read(&mut bytes)?;
-            let val = unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<u128>()) };
-            Ok(match endian {
-                | Endianness::Big => u128::from_be(val),
-                | Endianness::Little => u128::from_le(val),
-            })
-        },
-        | _ => invalid_varint_discriminant(IntegerType::U128, IntegerType::Reserved),
-    }
-}
-
 #[cold]
 #[inline(never)]
 const fn invalid_varint_discriminant<T>(
@@ -240,35 +20,54 @@ const fn invalid_varint_discriminant<T>(
 }
 
 #[inline(always)]
+const fn from_endian_u16(
+    endian: Endianness,
+    val: u16,
+) -> u16 {
+    match endian {
+        | Endianness::Little => u16::from_le(val),
+        | Endianness::Big => u16::from_be(val),
+    }
+}
+
+#[inline(always)]
+const fn from_endian_u32(
+    endian: Endianness,
+    val: u32,
+) -> u32 {
+    match endian {
+        | Endianness::Little => u32::from_le(val),
+        | Endianness::Big => u32::from_be(val),
+    }
+}
+
+#[inline(always)]
+const fn from_endian_u64(
+    endian: Endianness,
+    val: u64,
+) -> u64 {
+    match endian {
+        | Endianness::Little => u64::from_le(val),
+        | Endianness::Big => u64::from_be(val),
+    }
+}
+
+#[inline(always)]
 pub fn varint_decode_u16<R: Reader>(
     read: &mut R,
     endian: Endianness,
 ) -> Result<u16, DecodeError> {
-    // By checking for 1 byte first, we avoid falling back to the slow cold path
-    // when decoding small values near the end of the buffer where peek_read(MAX_SIZE) would fail.
-    if let Some(bytes) = read.peek_read(1).filter(|b| !b.is_empty()) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
-            read.consume(1);
-            return Ok(u16::from(b));
-        }
+    let b = read.read_u8()?;
+    if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
+        return Ok(u16::from(b));
     }
-    if let Some(bytes) = read.peek_read(3).filter(|b| b.len() >= 3) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_unlikely!(b == U16_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u16>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u16::from_le(val),
-                    | Endianness::Big => u16::from_be(val),
-                }
-            };
-            read.consume(3);
-            return Ok(v);
-        }
+    match b {
+        | U16_BYTE => Ok(from_endian_u16(endian, read.read_u16()?)),
+        | U32_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U32),
+        | U64_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U64),
+        | U128_BYTE => invalid_varint_discriminant(IntegerType::U16, IntegerType::U128),
+        | _ => invalid_varint_discriminant(IntegerType::U16, IntegerType::Reserved),
     }
-    deserialize_varint_cold_u16(read, endian)
 }
 
 #[inline(always)]
@@ -276,45 +75,17 @@ pub fn varint_decode_u32<R: Reader>(
     read: &mut R,
     endian: Endianness,
 ) -> Result<u32, DecodeError> {
-    // By checking for 1 byte first, we avoid falling back to the slow cold path
-    // when decoding small values near the end of the buffer where peek_read(MAX_SIZE) would fail.
-    if let Some(bytes) = read.peek_read(1).filter(|b| !b.is_empty()) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
-            read.consume(1);
-            return Ok(u32::from(b));
-        }
+    let b = read.read_u8()?;
+    if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
+        return Ok(u32::from(b));
     }
-    if let Some(bytes) = read.peek_read(5).filter(|b| b.len() >= 5) {
-        let b = unsafe { *bytes.as_ptr() };
-        // Prevents falling back to the slow, non-inlined cold path
-        // when we already have enough bytes buffered.
-        if crate::utils::is_unlikely!(b == U16_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u16>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u16::from_le(val),
-                    | Endianness::Big => u16::from_be(val),
-                }
-            };
-            read.consume(3);
-            return Ok(u32::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U32_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u32>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u32::from_le(val),
-                    | Endianness::Big => u32::from_be(val),
-                }
-            };
-            read.consume(5);
-            return Ok(v);
-        }
+    match b {
+        | U16_BYTE => Ok(u32::from(from_endian_u16(endian, read.read_u16()?))),
+        | U32_BYTE => Ok(from_endian_u32(endian, read.read_u32()?)),
+        | U64_BYTE => invalid_varint_discriminant(IntegerType::U32, IntegerType::U64),
+        | U128_BYTE => invalid_varint_discriminant(IntegerType::U32, IntegerType::U128),
+        | _ => invalid_varint_discriminant(IntegerType::U32, IntegerType::Reserved),
     }
-    deserialize_varint_cold_u32(read, endian)
 }
 
 #[inline(always)]
@@ -322,57 +93,17 @@ pub fn varint_decode_u64<R: Reader>(
     read: &mut R,
     endian: Endianness,
 ) -> Result<u64, DecodeError> {
-    // By checking for 1 byte first, we avoid falling back to the slow cold path
-    // when decoding small values near the end of the buffer where peek_read(MAX_SIZE) would fail.
-    if let Some(bytes) = read.peek_read(1).filter(|b| !b.is_empty()) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
-            read.consume(1);
-            return Ok(u64::from(b));
-        }
+    let b = read.read_u8()?;
+    if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
+        return Ok(u64::from(b));
     }
-    if let Some(bytes) = read.peek_read(9).filter(|b| b.len() >= 9) {
-        let b = unsafe { *bytes.as_ptr() };
-        // Avoids falling back to the cold path when intermediate sizes are decoded
-        // but sufficient bytes are already buffered by peek_read.
-        if crate::utils::is_unlikely!(b == U16_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u16>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u16::from_le(val),
-                    | Endianness::Big => u16::from_be(val),
-                }
-            };
-            read.consume(3);
-            return Ok(u64::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U32_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u32>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u32::from_le(val),
-                    | Endianness::Big => u32::from_be(val),
-                }
-            };
-            read.consume(5);
-            return Ok(u64::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U64_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u64>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u64::from_le(val),
-                    | Endianness::Big => u64::from_be(val),
-                }
-            };
-            read.consume(9);
-            return Ok(v);
-        }
+    match b {
+        | U16_BYTE => Ok(u64::from(from_endian_u16(endian, read.read_u16()?))),
+        | U32_BYTE => Ok(u64::from(from_endian_u32(endian, read.read_u32()?))),
+        | U64_BYTE => Ok(from_endian_u64(endian, read.read_u64()?)),
+        | U128_BYTE => invalid_varint_discriminant(IntegerType::U64, IntegerType::U128),
+        | _ => invalid_varint_discriminant(IntegerType::U64, IntegerType::Reserved),
     }
-    deserialize_varint_cold_u64(read, endian)
 }
 
 #[cfg(feature = "alloc")]
@@ -381,61 +112,28 @@ pub fn varint_decode_usize<R: Reader>(
     read: &mut R,
     endian: Endianness,
 ) -> Result<usize, DecodeError> {
-    // By checking for 1 byte first, we avoid falling back to the slow cold path
-    // when decoding small values near the end of the buffer where peek_read(MAX_SIZE) would fail.
-    if let Some(bytes) = read.peek_read(1).filter(|b| !b.is_empty()) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
-            read.consume(1);
-            return Ok(b as usize);
-        }
+    let b = read.read_u8()?;
+    if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
+        return Ok(b as usize);
     }
-    if let Some(bytes) = read.peek_read(9).filter(|b| b.len() >= 9) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_unlikely!(b == U16_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u16>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u16::from_le(val),
-                    | Endianness::Big => u16::from_be(val),
-                }
-            };
-            read.consume(3);
-            return Ok(usize::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U32_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u32>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u32::from_le(val),
-                    | Endianness::Big => u32::from_be(val),
-                }
-            };
-            let res = usize::try_from(v).map_err(|_| {
-                crate::error::cold_decode_error_outside_usize_range::<()>(u64::from(v)).unwrap_err()
-            })?;
-            read.consume(5);
-            return Ok(res);
-        }
-        if crate::utils::is_unlikely!(b == U64_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u64>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u64::from_le(val),
-                    | Endianness::Big => u64::from_be(val),
-                }
-            };
-            let res = usize::try_from(v).map_err(|_| {
-                crate::error::cold_decode_error_outside_usize_range::<()>(v).unwrap_err()
-            })?;
-            read.consume(9);
-            return Ok(res);
-        }
+    match b {
+        | U16_BYTE => Ok(usize::from(from_endian_u16(endian, read.read_u16()?))),
+        | U32_BYTE => {
+            let val = from_endian_u32(endian, read.read_u32()?);
+            usize::try_from(val).map_err(|_| {
+                crate::error::cold_decode_error_outside_usize_range::<()>(u64::from(val))
+                    .unwrap_err()
+            })
+        },
+        | U64_BYTE => {
+            let val = from_endian_u64(endian, read.read_u64()?);
+            usize::try_from(val).map_err(|_| {
+                crate::error::cold_decode_error_outside_usize_range::<()>(val).unwrap_err()
+            })
+        },
+        | U128_BYTE => invalid_varint_discriminant(IntegerType::Usize, IntegerType::U128),
+        | _ => invalid_varint_discriminant(IntegerType::Usize, IntegerType::Reserved),
     }
-    deserialize_varint_cold_usize(read, endian)
 }
 
 #[inline(always)]
@@ -443,69 +141,23 @@ pub fn varint_decode_u128<R: Reader>(
     read: &mut R,
     endian: Endianness,
 ) -> Result<u128, DecodeError> {
-    // By checking for 1 byte first, we avoid falling back to the slow cold path
-    // when decoding small values near the end of the buffer where peek_read(MAX_SIZE) would fail.
-    if let Some(bytes) = read.peek_read(1).filter(|b| !b.is_empty()) {
-        let b = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
-            read.consume(1);
-            return Ok(u128::from(b));
-        }
+    let b = read.read_u8()?;
+    if crate::utils::is_likely!(b <= SINGLE_BYTE_MAX) {
+        return Ok(u128::from(b));
     }
-    if let Some(bytes) = read.peek_read(17).filter(|b| b.len() >= 17) {
-        let b = unsafe { *bytes.as_ptr() };
-        // Avoids falling back to the cold path when smaller values are decoded
-        // within a large u128 frame and sufficient bytes are buffered.
-        if crate::utils::is_unlikely!(b == U16_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u16>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u16::from_le(val),
-                    | Endianness::Big => u16::from_be(val),
-                }
-            };
-            read.consume(3);
-            return Ok(u128::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U32_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u32>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u32::from_le(val),
-                    | Endianness::Big => u32::from_be(val),
-                }
-            };
-            read.consume(5);
-            return Ok(u128::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U64_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u64>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u64::from_le(val),
-                    | Endianness::Big => u64::from_be(val),
-                }
-            };
-            read.consume(9);
-            return Ok(u128::from(v));
-        }
-        if crate::utils::is_unlikely!(b == U128_BYTE) {
-            let v = unsafe {
-                let ptr = bytes.as_ptr().add(1).cast::<u128>();
-                let val = ptr.read_unaligned();
-                match endian {
-                    | Endianness::Little => u128::from_le(val),
-                    | Endianness::Big => u128::from_be(val),
-                }
-            };
-            read.consume(17);
-            return Ok(v);
-        }
+    match b {
+        | U16_BYTE => Ok(u128::from(from_endian_u16(endian, read.read_u16()?))),
+        | U32_BYTE => Ok(u128::from(from_endian_u32(endian, read.read_u32()?))),
+        | U64_BYTE => Ok(u128::from(from_endian_u64(endian, read.read_u64()?))),
+        | U128_BYTE => {
+            let val = read.read_u128()?;
+            Ok(match endian {
+                | Endianness::Little => u128::from_le(val),
+                | Endianness::Big => u128::from_be(val),
+            })
+        },
+        | _ => invalid_varint_discriminant(IntegerType::U128, IntegerType::Reserved),
     }
-    deserialize_varint_cold_u128(read, endian)
 }
 
 #[test]

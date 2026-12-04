@@ -151,7 +151,7 @@ impl enc::write::Writer for VecWriter {
     }
 
     #[inline(always)]
-    fn write_tag_u16_be(
+    fn write_tag_u16(
         &mut self,
         tag: u8,
         val: u16,
@@ -161,14 +161,14 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val);
             self.inner.set_len(len + 3);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u32_be(
+    fn write_tag_u32(
         &mut self,
         tag: u8,
         val: u32,
@@ -178,14 +178,14 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val);
             self.inner.set_len(len + 5);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u64_be(
+    fn write_tag_u64(
         &mut self,
         tag: u8,
         val: u64,
@@ -195,10 +195,37 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val);
             self.inner.set_len(len + 9);
         }
         Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u16_be(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u16(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32_be(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u32(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64_be(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u64(tag, val.to_be())
     }
 }
 
@@ -224,6 +251,23 @@ where
     };
     // Include the 8-byte prefix size if fingerprinting is enabled, we could just do capacity + 8 to be safe
     // but the write below handles resizing anyway.
+    let mut buf = Vec::<u8>::with_capacity(size + 8);
+    {
+        let mut writer = crate::enc::write::SliceWriter::from_uninit(buf.spare_capacity_mut());
+        match C::Mode::encode_check(&config, &mut writer).and_then(|()| {
+            let mut encoder = enc::EncoderImpl::<_, C>::new(writer, config);
+            val.encode(&mut encoder)?;
+            Ok(encoder.into_writer().bytes_written())
+        }) {
+            | Ok(written) => {
+                // SAFETY: `SliceWriter::from_uninit` wrote `written` contiguous bytes into `buf`'s spare capacity.
+                unsafe { buf.set_len(written) };
+                return Ok(buf);
+            },
+            | Err(EncodeError::UnexpectedEnd) => {},
+            | Err(e) => return Err(e),
+        }
+    }
     let mut writer = VecWriter::with_capacity(size + 8);
     C::Mode::encode_check(&config, &mut writer)?;
     let mut encoder = enc::EncoderImpl::<_, C>::new(writer, config);
@@ -875,19 +919,19 @@ where
                                     // Architecture-specific prefetching for large batches
                                     #[cfg(target_arch = "x86_64")]
                                     unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
-                                            core::arch::x86_64::_mm_prefetch(
-                                                reader.slice.as_ptr().add(64).cast::<i8>(),
-                                                core::arch::x86_64::_MM_HINT_T0,
-                                            );
-                                        }
+                                    if j % 8 == 0 && reader.remaining() > 64 {
+                                        core::arch::x86_64::_mm_prefetch(
+                                            reader.as_ptr().add(64).cast::<i8>(),
+                                            core::arch::x86_64::_MM_HINT_T0,
+                                        );
+                                    }
                                     }
                                     #[cfg(target_arch = "aarch64")]
                                     unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
+                                        if j % 8 == 0 && reader.remaining() > 64 {
                                             core::arch::asm!(
                                                 "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.slice.as_ptr().add(64),
+                                                ptr = in(reg) reader.as_ptr().add(64),
                                                 options(nostack, preserves_flags, readonly)
                                             );
                                         }
@@ -928,7 +972,7 @@ where
                             decode_mega!(varint_decode_i128, i128);
                         }
 
-                        let consumed = bytes.len() - reader.slice.len();
+                        let consumed = bytes.len() - reader.remaining();
                         decoder.reader().consume(consumed);
                         if <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some() {
                             // A varint element can occupy more bytes on the wire than its in-memory size
@@ -1126,19 +1170,19 @@ where
                                 // Architecture-specific prefetching for large batches
                                 #[cfg(target_arch = "x86_64")]
                                 unsafe {
-                                    if j % 8 == 0 && reader.slice.len() > 64 {
+                                    if j % 8 == 0 && reader.remaining() > 64 {
                                         core::arch::x86_64::_mm_prefetch(
-                                            reader.slice.as_ptr().add(64).cast::<i8>(),
+                                            reader.as_ptr().add(64).cast::<i8>(),
                                             core::arch::x86_64::_MM_HINT_T0,
                                         );
                                     }
                                 }
                                     #[cfg(target_arch = "aarch64")]
                                     unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
+                                        if j % 8 == 0 && reader.remaining() > 64 {
                                             core::arch::asm!(
                                                 "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.slice.as_ptr().add(64),
+                                                ptr = in(reg) reader.as_ptr().add(64),
                                                 options(nostack, preserves_flags, readonly)
                                             );
                                         }
@@ -1178,7 +1222,7 @@ where
                         borrow_mega!(varint_decode_i128, i128);
                     }
 
-                    let consumed = bytes.len() - reader.slice.len();
+                    let consumed = bytes.len() - reader.remaining();
                     decoder.reader().consume(consumed);
                     if <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some() {
                         // A varint element can occupy more bytes on the wire than its in-memory size

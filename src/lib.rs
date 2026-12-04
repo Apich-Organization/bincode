@@ -710,7 +710,7 @@ where
     C::Mode::decode_check(&config, &mut reader)?;
     let mut decoder = de::DecoderImpl::<_, C, Context>::new(reader, config, context);
     let result = D::decode(&mut decoder)?;
-    let bytes_read = src.len() - decoder.reader().slice.len();
+    let bytes_read = src.len() - decoder.reader().remaining();
     Ok((result, bytes_read))
 }
 
@@ -761,7 +761,7 @@ where
     C::Mode::decode_check(&config, &mut reader)?;
     let mut decoder = de::DecoderImpl::<_, C, Context>::new(reader, config, context);
     let result = D::borrow_decode(&mut decoder)?;
-    let bytes_read = src.len() - decoder.reader().slice.len();
+    let bytes_read = src.len() - decoder.reader().remaining();
     Ok((result, bytes_read))
 }
 

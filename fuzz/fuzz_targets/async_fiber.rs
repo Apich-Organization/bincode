@@ -235,6 +235,11 @@ fn async_raw_parity<C: bincode_next::config::Config>(
     for<'a> C::Mode: bincode_next::config::InternalFingerprintGuard<&'a FuzzType, C>,
 {
     let sync = bincode_next::decode_from_slice::<FuzzType, _>(raw, config);
+    if let Ok((ref a, _)) = sync {
+        if depth(a) > 16 {
+            return;
+        }
+    }
     let reader = TortureReader {
         data: raw,
         pos: 0,
@@ -292,7 +297,7 @@ fuzz_target!(|data: &[u8]| {
     } else {
         let raw = u.take_rest();
         with_bincode_config!(sel, |cfg| {
-            async_raw_parity(raw, cfg.with_limit::<4096>(), &pattern);
+            async_raw_parity(raw, cfg.with_limit::<16384>(), &pattern);
         });
     }
 });

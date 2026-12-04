@@ -577,8 +577,7 @@ pub trait Encoder: Sealed + crate::error_path::BincodeErrorPathCovered<1> {
         use crate::config::Format;
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
             | Format::Bincode | Format::BincodeDeterministic => {
-                self.encode_slice_len(val.len())?;
-                self.writer().write(val.as_bytes())
+                encode_bincode_bytes(self, val.as_bytes())
             },
             | Format::Cbor | Format::CborDeterministic => {
                 cbor::encode_str::<_, Self::C>(self.writer(), val)
@@ -649,10 +648,7 @@ pub trait Encoder: Sealed + crate::error_path::BincodeErrorPathCovered<1> {
     ) -> Result<(), EncodeError> {
         use crate::config::Format;
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
-            | Format::Bincode | Format::BincodeDeterministic => {
-                self.encode_slice_len(val.len())?;
-                self.writer().write(val)
-            },
+            | Format::Bincode | Format::BincodeDeterministic => encode_bincode_bytes(self, val),
             | Format::Cbor | Format::CborDeterministic => {
                 cbor::encode_byte_slice::<_, Self::C>(self.writer(), val)
             },
@@ -915,6 +911,66 @@ where
     ) -> Result<(), EncodeError> {
         T::encode_struct_header(self, len)
     }
+}
+
+/// Single-bounds-check helper for encoding `&str` / `&[u8]` in bincode format.
+#[inline(always)]
+#[allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation
+)]
+fn encode_bincode_bytes<E: Encoder + ?Sized>(
+    encoder: &mut E,
+    bytes: &[u8],
+) -> Result<(), EncodeError> {
+    use crate::config::Endianness;
+    use crate::config::IntEncoding;
+
+    match <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING {
+        | IntEncoding::Fixed => {
+            if let Some(total) = bytes.len().checked_add(8) {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    let len_u64 = bytes.len() as u64;
+                    let raw = match <E::C as crate::config::InternalEndianConfig>::ENDIAN {
+                        | Endianness::Little => len_u64.to_le(),
+                        | Endianness::Big => len_u64.to_be(),
+                    };
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `8 + bytes.len()` bytes.
+                    unsafe {
+                        core::ptr::write_unaligned(ptr.cast::<u64>(), raw);
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(8), bytes.len());
+                        encoder.writer().advance_unchecked(total);
+                    }
+                    return Ok(());
+                }
+            }
+        },
+        | IntEncoding::Variable => {
+            if crate::utils::is_likely!(bytes.len() <= 250) {
+                let total = 1 + bytes.len();
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `1 + bytes.len()` bytes.
+                    unsafe {
+                        *ptr = bytes.len() as u8;
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(1), bytes.len());
+                        encoder.writer().advance_unchecked(total);
+                    }
+                    return Ok(());
+                }
+            }
+        },
+    }
+    encoder.encode_slice_len(bytes.len())?;
+    encoder.writer().write(bytes)
 }
 
 /// Fast-path helper for derived `Encode` on POD structs (zero padding, native endian, no invalid bit patterns).
