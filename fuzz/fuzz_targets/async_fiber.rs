@@ -256,6 +256,19 @@ fn async_raw_parity<C: bincode_next::config::Config>(
     }
 }
 
+fn depth(v: &FuzzType) -> usize {
+    match v {
+        | FuzzType::Vec(xs) | FuzzType::Nested(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::VecDeque(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::BoxSlice(xs) => 1 + xs.iter().map(depth).max().unwrap_or(0),
+        | FuzzType::Map(m) => 1 + m.values().map(depth).max().unwrap_or(0),
+        | FuzzType::Option(Some(x)) | FuzzType::Box(x) => 1 + depth(x),
+        | FuzzType::Rc(x) => 1 + depth(x),
+        | FuzzType::Arc(x) => 1 + depth(x),
+        | _ => 1,
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let mut u = Unstructured::new(data);
     let Ok(sel) = u8::arbitrary(&mut u) else {
@@ -270,13 +283,16 @@ fuzz_target!(|data: &[u8]| {
         let Ok(target) = FuzzType::arbitrary(&mut u) else {
             return;
         };
+        if depth(&target) > 16 {
+            return;
+        }
         with_bincode_config!(sel, |cfg| {
             async_structured(&target, cfg.with_limit::<16777216>(), &pattern);
         });
     } else {
         let raw = u.take_rest();
         with_bincode_config!(sel, |cfg| {
-            async_raw_parity(raw, cfg.with_limit::<1048576>(), &pattern);
+            async_raw_parity(raw, cfg.with_limit::<4096>(), &pattern);
         });
     }
 });

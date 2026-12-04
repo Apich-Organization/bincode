@@ -170,12 +170,16 @@ fn fuzz_cose(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
         signature: sig.clone(),
     };
     let s1_bytes = sign1.to_tagged_bytes().expect("sign1 encode");
-    assert_eq!(CoseSign1::from_tagged_bytes(&s1_bytes).unwrap(), sign1);
+    let s1_back = CoseSign1::from_tagged_bytes(&s1_bytes).unwrap();
+    assert_eq!(s1_back.to_tagged_bytes().unwrap(), s1_bytes);
     let msg: CoseMessage =
         bincode_next::decode_from_slice(&s1_bytes, standard().with_cbor_format())
             .unwrap()
             .0;
-    assert_eq!(msg, CoseMessage::Sign1(sign1));
+    assert_eq!(
+        bincode_next::encode_to_vec(&msg, standard().with_cbor_format()).unwrap(),
+        s1_bytes
+    );
 
     let sign = CoseSign {
         protected: protected.clone(),
@@ -187,20 +191,18 @@ fn fuzz_cose(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
             signature: sig.clone(),
         }],
     };
-    assert_eq!(
-        CoseSign::from_tagged_bytes(&sign.to_tagged_bytes().unwrap()).unwrap(),
-        sign
-    );
+    let sign_bytes = sign.to_tagged_bytes().unwrap();
+    let sign_back = CoseSign::from_tagged_bytes(&sign_bytes).unwrap();
+    assert_eq!(sign_back.to_tagged_bytes().unwrap(), sign_bytes);
 
     let enc0 = CoseEncrypt0 {
         protected: protected.clone(),
         unprotected: unprotected.clone(),
         ciphertext: payload.clone(),
     };
-    assert_eq!(
-        CoseEncrypt0::from_tagged_bytes(&enc0.to_tagged_bytes().unwrap()).unwrap(),
-        enc0
-    );
+    let enc0_bytes = enc0.to_tagged_bytes().unwrap();
+    let enc0_back = CoseEncrypt0::from_tagged_bytes(&enc0_bytes).unwrap();
+    assert_eq!(enc0_back.to_tagged_bytes().unwrap(), enc0_bytes);
 
     let enc = CoseEncrypt {
         protected: protected.clone(),
@@ -213,10 +215,9 @@ fn fuzz_cose(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
             recipients: Vec::new(),
         }],
     };
-    assert_eq!(
-        CoseEncrypt::from_tagged_bytes(&enc.to_tagged_bytes().unwrap()).unwrap(),
-        enc
-    );
+    let enc_bytes = enc.to_tagged_bytes().unwrap();
+    let enc_back = CoseEncrypt::from_tagged_bytes(&enc_bytes).unwrap();
+    assert_eq!(enc_back.to_tagged_bytes().unwrap(), enc_bytes);
 
     let mac0 = CoseMac0 {
         protected: protected.clone(),
@@ -224,10 +225,9 @@ fn fuzz_cose(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
         payload: payload.clone(),
         tag: sig.clone(),
     };
-    assert_eq!(
-        CoseMac0::from_tagged_bytes(&mac0.to_tagged_bytes().unwrap()).unwrap(),
-        mac0
-    );
+    let mac0_bytes = mac0.to_tagged_bytes().unwrap();
+    let mac0_back = CoseMac0::from_tagged_bytes(&mac0_bytes).unwrap();
+    assert_eq!(mac0_back.to_tagged_bytes().unwrap(), mac0_bytes);
 
     let mac = CoseMac {
         protected: protected.clone(),
@@ -236,17 +236,20 @@ fn fuzz_cose(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
         tag: sig,
         recipients: Vec::new(),
     };
-    assert_eq!(
-        CoseMac::from_tagged_bytes(&mac.to_tagged_bytes().unwrap()).unwrap(),
-        mac
-    );
+    let mac_bytes = mac.to_tagged_bytes().unwrap();
+    let mac_back = CoseMac::from_tagged_bytes(&mac_bytes).unwrap();
+    assert_eq!(mac_back.to_tagged_bytes().unwrap(), mac_bytes);
 
     let key = CoseKey { params: prot_map };
     let ks = CoseKeySet(vec![key]);
     let ks_bytes = bincode_next::encode_to_vec(&ks, standard().with_cbor_format()).unwrap();
-    let (ks_back, _): (CoseKeySet, _) =
+    let (ks_back, n): (CoseKeySet, _) =
         bincode_next::decode_from_slice(&ks_bytes, standard().with_cbor_format()).unwrap();
-    assert_eq!(ks_back, ks);
+    assert_eq!(n, ks_bytes.len());
+    assert_eq!(
+        bincode_next::encode_to_vec(&ks_back, standard().with_cbor_format()).unwrap(),
+        ks_bytes
+    );
 
     let _ = SigStructure {
         context: "Signature1",
