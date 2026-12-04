@@ -70,6 +70,30 @@ pub trait Encode {
     #[doc(hidden)]
     const __IS_POD_NATIVE_VARINT: bool = false;
 
+    /// Largest number of bytes a single `Self` value can encode to as a varint.
+    ///
+    /// `None` for every type that is not one of the primitive integer types, which makes callers
+    /// fall back to encoding element by element. Knowing the worst case up front lets container
+    /// implementations reserve room for a whole batch of elements without a bounds check on each
+    /// one of them.
+    #[doc(hidden)]
+    const __VARINT_MAX_SIZE: Option<usize> = None;
+
+    /// Exact total wire size of `slice` when every element is encoded as a varint.
+    ///
+    /// Returns `None` for every type that is not one of the primitive integer types. Used to
+    /// cross-check the batched encoder in debug builds.
+    ///
+    /// The `Self: Sized` bound keeps this out of the vtable, so the trait stays object safe.
+    #[doc(hidden)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize>
+    where
+        Self: Sized,
+    {
+        let _ = slice;
+        None
+    }
+
     /// Encode a given type.
     ///
     /// # Errors

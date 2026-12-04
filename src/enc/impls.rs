@@ -70,6 +70,13 @@ impl Encode for u8 {
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -96,6 +103,13 @@ impl Encode for u16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
     const __IS_POD_NATIVE_FIXED: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -121,6 +135,13 @@ impl Encode for u32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
     const __IS_POD_NATIVE_FIXED: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -145,6 +166,13 @@ impl Encode for NonZeroU32 {
 impl Encode for u64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
     const __IS_POD_NATIVE_FIXED: bool = true;
+
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -195,6 +223,13 @@ impl Encode for NonZeroU128 {
 impl Encode for usize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<Self> = Some(8);
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -222,6 +257,13 @@ impl Encode for i8 {
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -248,6 +290,13 @@ impl Encode for i16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
     const __IS_POD_NATIVE_FIXED: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -273,6 +322,13 @@ impl Encode for i32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
     const __IS_POD_NATIVE_FIXED: bool = true;
 
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -297,6 +353,13 @@ impl Encode for NonZeroI32 {
 impl Encode for i64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
     const __IS_POD_NATIVE_FIXED: bool = true;
+
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -346,6 +409,13 @@ impl Encode for NonZeroI128 {
 
 impl Encode for isize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(

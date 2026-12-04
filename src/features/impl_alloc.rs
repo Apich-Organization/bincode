@@ -57,6 +57,8 @@ impl VecWriter {
 }
 
 impl enc::write::Writer for VecWriter {
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -600,6 +602,12 @@ where
         Ok(())
     }
 }
+
+/// Minimum slice length for which the chunked varint encoder pays for itself.
+///
+/// Below this the element-wise path is cheaper: the per-chunk reservation and the out-of-line
+/// call are fixed costs that a handful of elements cannot amortise.
+const VARINT_BATCH_MIN_LEN: usize = 64;
 
 struct VecWriteGuard<T> {
     vec: Vec<T>,
@@ -1254,6 +1262,95 @@ where
     }
 }
 
+/// Encodes `slice` as a run of varint-encoded primitive integers, in chunks.
+///
+/// Encoding element by element costs one capacity-checked [`Writer::write`] call per element,
+/// and for slices long enough to matter that per-call overhead dominates the payload. Instead we
+/// encode a chunk of elements at a time *straight into the destination's spare capacity*: one
+/// capacity reservation per chunk, unchecked stores inside the chunk, and no intermediate buffer
+/// to copy out of.
+///
+/// `max_elem` (from [`Encode::__VARINT_MAX_SIZE`]) bounds every element, so reserving
+/// `CHUNK_ELEMS * max_elem` bytes guarantees a chunk fits and the stores need no bounds check.
+///
+/// The bytes produced are bit-for-bit identical to the element-wise path: the very same `Encode`
+/// implementations do the writing, they just write into an [`UncheckedSliceWriter`] over the
+/// destination instead of into the writer itself.
+///
+/// [`UncheckedSliceWriter`]: crate::enc::write::UncheckedSliceWriter
+#[inline(never)]
+fn encode_varint_chunked<T, E>(slice: &[T], encoder: &mut E) -> Result<(), EncodeError>
+where
+    T: Encode,
+    E: Encoder,
+{
+    // `max_elem` bounds every element, so a chunk of `CHUNK_ELEMS` elements can never need more
+    // than `CHUNK_ELEMS * max_elem` bytes.
+    let Some(max_elem) = <T as Encode>::__VARINT_MAX_SIZE else {
+        // Not a primitive integer type: nothing to batch, encode element by element.
+        for item in slice {
+            item.encode(encoder)?;
+        }
+        return Ok(());
+    };
+
+    // Elements per capacity reservation. Bounds the wasted reservation (`CHUNK_ELEMS * max_elem`)
+    // while keeping the number of reservations down to `len / CHUNK_ELEMS`.
+    const CHUNK_ELEMS: usize = 512;
+
+    // Accumulated only in debug builds, where it cross-checks the chunking below against the
+    // independent per-element measurement in `crate::varint::batch`.
+    #[cfg(debug_assertions)]
+    let mut written = 0usize;
+
+    let mut rest: &[T] = slice;
+    while !rest.is_empty() {
+        let take = CHUNK_ELEMS.min(rest.len());
+        // `None` means this writer cannot hand out a contiguous region, and `Err` means a
+        // fixed-size destination is nearly full. Either way the remaining elements go back to
+        // the element-wise path, which reports a shortfall exactly as it always has.
+        let Some(Ok(ptr)) = encoder.writer().as_mut_slice_for_unchecked(take * max_elem) else {
+            break;
+        };
+
+        let mut chunked = crate::enc::EncoderImpl::new(
+            // SAFETY: `take * max_elem` bytes were just reserved for this chunk and `max_elem`
+            // bounds every element, so no store can leave the region.
+            unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+            *encoder.config(),
+        );
+        for item in &rest[..take] {
+            item.encode(&mut chunked)?;
+        }
+        // SAFETY: `chunked` and `ptr` point into the same reserved region and the writer only
+        // advanced by at most `take * max_elem` bytes.
+        let used = unsafe { chunked.writer().ptr.offset_from(ptr) } as usize;
+        // SAFETY: the chunk initialized exactly `used` bytes at `ptr`, within the region
+        // reserved above.
+        unsafe { encoder.writer().advance_unchecked(used) };
+
+        #[cfg(debug_assertions)]
+        {
+            written += used;
+        }
+        rest = &rest[take..];
+    }
+
+    #[cfg(debug_assertions)]
+    debug_assert_eq!(
+        <T as Encode>::__varint_slice_len(slice),
+        Some(written),
+        "chunked varint encoding produced {written} bytes"
+    );
+
+    if !rest.is_empty() {
+        for item in rest {
+            item.encode(encoder)?;
+        }
+    }
+    Ok(())
+}
+
 impl<T> Encode for Vec<T>
 where
     T: Encode,
@@ -1310,6 +1407,25 @@ where
                 }
                 // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
                 unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
+            }
+        } else if is_bincode
+            && matches!(
+                <E::C as InternalIntEncodingConfig>::INT_ENCODING,
+                IntEncoding::Variable
+            )
+            && <E::W as Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+            && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+        {
+            // Varint encoding of a slice of primitive integers is handled out of line so that
+            // the element-wise loop above stays the only thing inlined into this hot function.
+            if self.len() >= VARINT_BATCH_MIN_LEN
+                && <E::W as Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+            {
+                encode_varint_chunked(self, encoder)?;
                 return Ok(());
             }
             for item in self {

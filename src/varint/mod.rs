@@ -1,3 +1,4 @@
+mod batch;
 mod decode_signed;
 mod decode_unsigned;
 mod encode_signed;
@@ -27,6 +28,10 @@ pub use self::encode_unsigned::varint_encode_u32;
 pub use self::encode_unsigned::varint_encode_u64;
 pub use self::encode_unsigned::varint_encode_u128;
 pub use self::encode_unsigned::varint_encode_usize;
+
+// Slice-wide varint measurement, used by container `Encode` implementations to encode a whole
+// slice of primitive integers into one contiguous writer region.
+pub(crate) use self::batch::varint_slice_len;
 
 const SINGLE_BYTE_MAX: u8 = 250;
 const U16_BYTE: u8 = 251;
