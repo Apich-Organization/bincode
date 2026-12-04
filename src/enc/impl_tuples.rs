@@ -18,6 +18,11 @@ macro_rules! impl_tuple_encode {
                 $(sz = crate::utils::add_fixed_size(sz, <$ty as Encode>::__FIXED_SIZE_BINCODE_VARINT);)+
                 sz
             };
+            const __VARINT_MAX_SIZE: Option<usize> = {
+                let mut sz: Option<usize> = Some(0);
+                $(sz = crate::utils::add_fixed_size(sz, <$ty as Encode>::__VARINT_MAX_SIZE);)+
+                sz
+            };
 
             #[inline(always)]
             fn encode<_E: Encoder>(

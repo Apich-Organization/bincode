@@ -28,6 +28,7 @@ use core::time::Duration;
 impl Encode for () {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(0);
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(0);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(0);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -41,6 +42,7 @@ impl Encode for () {
 impl<T> Encode for PhantomData<T> {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(0);
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(0);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(0);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -54,6 +56,7 @@ impl<T> Encode for PhantomData<T> {
 impl Encode for bool {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -69,6 +72,12 @@ impl Encode for u8 {
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -82,6 +91,12 @@ impl Encode for u8 {
 impl Encode for NonZeroU8 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -95,6 +110,12 @@ impl Encode for NonZeroU8 {
 impl Encode for u16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -107,6 +128,12 @@ impl Encode for u16 {
 
 impl Encode for NonZeroU16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -120,6 +147,12 @@ impl Encode for NonZeroU16 {
 impl Encode for u32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -132,6 +165,12 @@ impl Encode for u32 {
 
 impl Encode for NonZeroU32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -145,6 +184,12 @@ impl Encode for NonZeroU32 {
 impl Encode for u64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -157,6 +202,12 @@ impl Encode for u64 {
 
 impl Encode for NonZeroU64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -170,6 +221,12 @@ impl Encode for NonZeroU64 {
 impl Encode for u128 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(17);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -182,6 +239,12 @@ impl Encode for u128 {
 
 impl Encode for NonZeroU128 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(17);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -194,6 +257,12 @@ impl Encode for NonZeroU128 {
 
 impl Encode for usize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<Self> = Some(8);
+    const __VARINT_MAX_SIZE: Option<Self> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -206,6 +275,12 @@ impl Encode for usize {
 
 impl Encode for NonZeroUsize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -221,6 +296,12 @@ impl Encode for i8 {
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -234,6 +315,12 @@ impl Encode for i8 {
 impl Encode for NonZeroI8 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(1);
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(1);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(1);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -247,6 +334,12 @@ impl Encode for NonZeroI8 {
 impl Encode for i16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -259,6 +352,12 @@ impl Encode for i16 {
 
 impl Encode for NonZeroI16 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(2);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(3);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -272,6 +371,12 @@ impl Encode for NonZeroI16 {
 impl Encode for i32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -284,6 +389,12 @@ impl Encode for i32 {
 
 impl Encode for NonZeroI32 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -297,6 +408,12 @@ impl Encode for NonZeroI32 {
 impl Encode for i64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -309,6 +426,12 @@ impl Encode for i64 {
 
 impl Encode for NonZeroI64 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -322,6 +445,12 @@ impl Encode for NonZeroI64 {
 impl Encode for i128 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
     const __IS_POD_NATIVE_FIXED: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(17);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -334,6 +463,12 @@ impl Encode for i128 {
 
 impl Encode for NonZeroI128 {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(17);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -346,6 +481,12 @@ impl Encode for NonZeroI128 {
 
 impl Encode for isize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -358,6 +499,12 @@ impl Encode for isize {
 
 impl Encode for NonZeroIsize {
     const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(9);
+
+    #[inline(always)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize> {
+        crate::varint::varint_slice_len(slice)
+    }
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -373,6 +520,7 @@ impl Encode for f32 {
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(4);
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(4);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -388,6 +536,7 @@ impl Encode for f64 {
     const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(8);
     const __IS_POD_NATIVE_FIXED: bool = true;
     const __IS_POD_NATIVE_VARINT: bool = true;
+    const __VARINT_MAX_SIZE: Option<usize> = Some(8);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -399,6 +548,10 @@ impl Encode for f64 {
 }
 
 impl<T: Encode> Encode for Wrapping<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -409,6 +562,10 @@ impl<T: Encode> Encode for Wrapping<T> {
 }
 
 impl<T: Encode> Encode for Reverse<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -419,6 +576,8 @@ impl<T: Encode> Encode for Reverse<T> {
 }
 
 impl Encode for char {
+    const __VARINT_MAX_SIZE: Option<usize> = Some(4);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -491,6 +650,25 @@ where
                 unsafe { encoder.writer().advance_unchecked(total) };
                 return Ok(());
             }
+        } else if matches!(
+            <E::C as crate::config::InternalFormatConfig>::FORMAT,
+            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
+        ) && matches!(
+            <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+            crate::config::IntEncoding::Variable
+        ) {
+            if <E::W as Writer>::IS_SIZE_WRITER
+                && let Some(total) = <T as Encode>::__varint_slice_len(self)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && self.len() >= super::VARINT_BATCH_MIN_LEN
+            {
+                return super::encode_varint_slice_chunked(self, encoder);
+            }
         }
 
         for item in self {
@@ -558,6 +736,7 @@ where
         crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, N);
     const __IS_POD_NATIVE_FIXED: bool = T::__IS_POD_NATIVE_FIXED;
     const __IS_POD_NATIVE_VARINT: bool = T::__IS_POD_NATIVE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::mul_fixed_size(T::__VARINT_MAX_SIZE, N);
 
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -620,6 +799,25 @@ where
                 unsafe { encoder.writer().advance_unchecked(total) };
                 return Ok(());
             }
+        } else if is_bincode
+            && N > 0
+            && matches!(
+                <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+                crate::config::IntEncoding::Variable
+            )
+        {
+            if <E::W as Writer>::IS_SIZE_WRITER
+                && let Some(total) = <T as Encode>::__varint_slice_len(self)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && N >= super::VARINT_BATCH_MIN_LEN
+            {
+                return super::encode_varint_slice_chunked(self, encoder);
+            }
         }
         for item in self {
             item.encode(encoder)?;
@@ -632,6 +830,9 @@ impl<T> Encode for Option<T>
 where
     T: Encode,
 {
+    const __VARINT_MAX_SIZE: Option<usize> =
+        crate::utils::add_fixed_size(Some(1), T::__VARINT_MAX_SIZE);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -650,6 +851,13 @@ where
     T: Encode,
     U: Encode,
 {
+    const __VARINT_MAX_SIZE: Option<usize> = match (T::__VARINT_MAX_SIZE, U::__VARINT_MAX_SIZE) {
+        | (Some(a), Some(b)) => {
+            crate::utils::add_fixed_size(Some(1), Some(if a > b { a } else { b }))
+        },
+        | _ => None,
+    };
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,

@@ -57,6 +57,8 @@ impl VecWriter {
 }
 
 impl enc::write::Writer for VecWriter {
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -607,35 +609,26 @@ where
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        let is_u8 = unty::type_equal::<T, u8>() || unty::type_equal::<T, i8>();
         let is_bincode = matches!(
             <E::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        let is_fixed = matches!(E::C::INT_ENCODING, IntEncoding::Fixed);
-        let is_native_endian = match E::C::ENDIAN {
-            | Endianness::Little => cfg!(target_endian = "little"),
-            | Endianness::Big => cfg!(target_endian = "big"),
-        };
 
         encoder.encode_slice_len(self.len())?;
-        if is_bincode
-            && (is_u8
-                || (is_native_endian
-                    && (unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>()
-                        || (is_fixed
-                            && (unty::type_equal::<T, u16>()
-                                || unty::type_equal::<T, i16>()
-                                || unty::type_equal::<T, u32>()
-                                || unty::type_equal::<T, i32>()
-                                || unty::type_equal::<T, u64>()
-                                || unty::type_equal::<T, i64>()
-                                || unty::type_equal::<T, u128>()
-                                || unty::type_equal::<T, i128>())))))
-        {
+        if self.is_empty() {
+            return Ok(());
+        }
+        if crate::utils::is_pod_bulk_copy::<E::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
             let slices: (&[T], &[T]) = self.as_slices();
-            // SAFETY: T is a primitive type (pod), so it's safe to copy its bytes.
+            let total_bytes = (slices.0.len() + slices.1.len()) * core::mem::size_of::<T>();
+            if encoder.writer().write_fixed_size_hint(total_bytes) {
+                return Ok(());
+            }
+            // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
             unsafe {
                 let s1 = core::slice::from_raw_parts(
                     slices.0.as_ptr().cast::<u8>(),
@@ -647,6 +640,63 @@ where
                 );
                 encoder.writer().write(s1)?;
                 encoder.writer().write(s2)?;
+            }
+        } else if is_bincode
+            && let Some(elem_size) = crate::utils::fixed_wire_size::<E::C>(
+                T::__FIXED_SIZE_BINCODE_FIXED,
+                T::__FIXED_SIZE_BINCODE_VARINT,
+            )
+            && let Some(total) = self.len().checked_mul(elem_size)
+        {
+            if encoder.writer().write_fixed_size_hint(total) {
+                return Ok(());
+            }
+            if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                let ptr = res?;
+                // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each element
+                // writes exactly `elem_size` bytes.
+                let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                    unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                    *encoder.config(),
+                );
+                for item in self {
+                    item.encode(&mut unchecked_enc)?;
+                }
+                // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
+            }
+        } else if is_bincode && matches!(E::C::INT_ENCODING, IntEncoding::Variable) {
+            let slices: (&[T], &[T]) = self.as_slices();
+            if <E::W as enc::write::Writer>::IS_SIZE_WRITER
+                && let Some(len0) = <T as Encode>::__varint_slice_len(slices.0)
+                && let Some(len1) = <T as Encode>::__varint_slice_len(slices.1)
+                && let Some(total) = len0.checked_add(len1)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as enc::write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && self.len() >= crate::enc::VARINT_BATCH_MIN_LEN
+            {
+                let slices_arr: [&[T]; 2] = slices.into();
+                for slice in slices_arr {
+                    if slice.len() >= crate::enc::VARINT_BATCH_MIN_LEN {
+                        crate::enc::encode_varint_slice_chunked(slice, encoder)?;
+                    } else {
+                        for item in slice {
+                            item.encode(encoder)?;
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
             }
         } else {
             for item in self {
@@ -1341,6 +1391,27 @@ where
                 // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
                 unsafe { encoder.writer().advance_unchecked(total) };
                 return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
+            }
+        } else if is_bincode
+            && matches!(
+                <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+                IntEncoding::Variable
+            )
+        {
+            if <E::W as enc::write::Writer>::IS_SIZE_WRITER
+                && let Some(total) = <T as Encode>::__varint_slice_len(self)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as enc::write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && self.len() >= crate::enc::VARINT_BATCH_MIN_LEN
+            {
+                return crate::enc::encode_varint_slice_chunked(self, encoder);
             }
             for item in self {
                 item.encode(encoder)?;

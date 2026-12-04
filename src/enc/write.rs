@@ -7,6 +7,8 @@ use crate::error::EncodeError;
 
 #[cfg(feature = "alloc")]
 impl Writer for crate::alloc::vec::Vec<u8> {
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -257,6 +259,15 @@ pub trait Writer {
     ) -> Result<(), EncodeError> {
         self.write(&value.to_ne_bytes())
     }
+
+    /// `true` when [`Writer::as_mut_slice_for_unchecked`] can hand out a contiguous region of
+    /// writable bytes for this writer.
+    #[doc(hidden)]
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = false;
+
+    /// `true` when this writer is [`SizeWriter`] (counts bytes without storing payload).
+    #[doc(hidden)]
+    const IS_SIZE_WRITER: bool = false;
 
     /// Returns a raw pointer to at least `len` contiguous writable bytes if supported by this writer.
     ///
@@ -950,6 +961,8 @@ pub struct SizeWriter {
     pub bytes_written: usize,
 }
 impl Writer for SizeWriter {
+    const IS_SIZE_WRITER: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,

@@ -70,6 +70,20 @@ pub trait Encode {
     #[doc(hidden)]
     const __IS_POD_NATIVE_VARINT: bool = false;
 
+    /// Largest number of bytes a single `Self` value can encode to as a varint in Bincode format.
+    #[doc(hidden)]
+    const __VARINT_MAX_SIZE: Option<usize> = None;
+
+    /// Exact total wire size of `slice` when every element is encoded as a varint in Bincode format.
+    #[doc(hidden)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize>
+    where
+        Self: Sized,
+    {
+        let _ = slice;
+        None
+    }
+
     /// Encode a given type.
     ///
     /// # Errors
@@ -1078,6 +1092,131 @@ where
         return Some(Ok(()));
     }
     None
+}
+
+/// Minimum slice length for which chunked varint encoding pays for itself.
+pub(crate) const VARINT_BATCH_MIN_LEN: usize = 64;
+
+/// Encodes `slice` in chunks straight into the destination's spare capacity when elements have
+/// a bounded varint wire size [`Encode::__VARINT_MAX_SIZE`].
+#[inline(never)]
+#[allow(unsafe_code)]
+pub(crate) fn encode_varint_slice_chunked<T: Encode, E: Encoder>(
+    slice: &[T],
+    encoder: &mut E,
+) -> Result<(), EncodeError> {
+    const CHUNK_TARGET_BYTES: usize = 4608;
+    const MAX_CHUNK_ELEM_SIZE: usize = 256;
+
+    let Some(max_elem) =
+        <T as Encode>::__VARINT_MAX_SIZE.filter(|&m| m > 0 && m <= MAX_CHUNK_ELEM_SIZE)
+    else {
+        for item in slice {
+            item.encode(encoder)?;
+        }
+        return Ok(());
+    };
+
+    let chunk_elems = (CHUNK_TARGET_BYTES / max_elem).clamp(16, 512);
+
+    #[cfg(debug_assertions)]
+    let mut written = 0usize;
+
+    let mut rest = slice;
+    while !rest.is_empty() {
+        let take = chunk_elems.min(rest.len());
+        let Some((chunk, tail)) = rest.split_at_checked(take) else {
+            break;
+        };
+        let Some(reserve_bytes) = take.checked_mul(max_elem) else {
+            break;
+        };
+        let Some(Ok(ptr)) = encoder.writer().as_mut_slice_for_unchecked(reserve_bytes) else {
+            break;
+        };
+
+        // SAFETY: `reserve_bytes = take * max_elem` bytes were reserved and `max_elem` bounds every element.
+        let mut chunked = EncoderImpl::new(
+            unsafe { write::UncheckedSliceWriter::new(ptr) },
+            *encoder.config(),
+        );
+        for item in chunk {
+            item.encode(&mut chunked)?;
+        }
+        // SAFETY: `chunked.writer().ptr` stays within `[ptr, ptr + reserve_bytes]`.
+        let used = unsafe { chunked.writer().ptr.offset_from_unsigned(ptr) };
+        // SAFETY: `used` bytes at `ptr` were initialized.
+        unsafe { encoder.writer().advance_unchecked(used) };
+
+        #[cfg(debug_assertions)]
+        {
+            written = written.saturating_add(used);
+        }
+        rest = tail;
+    }
+
+    #[cfg(debug_assertions)]
+    if rest.is_empty()
+        && let Some(expected) = <T as Encode>::__varint_slice_len(slice)
+    {
+        debug_assert_eq!(
+            expected, written,
+            "chunked varint encoding produced {written} bytes"
+        );
+    }
+
+    for item in rest {
+        item.encode(encoder)?;
+    }
+    Ok(())
+}
+
+/// Fast-path helper for derived `Encode` on structs with a bounded varint wire size.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_encode_varint_bounded<E: Encoder, F>(
+    encoder: &mut E,
+    max_size: Option<usize>,
+    f: F,
+) -> Option<Result<(), EncodeError>>
+where
+    F: FnOnce(&mut EncoderImpl<write::UncheckedSliceWriter, E::C>) -> Result<(), EncodeError>,
+{
+    if !<E::W as write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+        || !matches!(
+            <E::C as crate::config::InternalFormatConfig>::FORMAT,
+            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
+        )
+        || !matches!(
+            <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+            crate::config::IntEncoding::Variable
+        )
+    {
+        return None;
+    }
+    let max_sz = max_size?;
+    if max_sz <= 1 || max_sz > 4096 {
+        return None;
+    }
+    let res = encoder.writer().as_mut_slice_for_unchecked(max_sz)?;
+    let ptr = match res {
+        | Ok(p) => p,
+        | Err(e) => return Some(Err(e)),
+    };
+    // SAFETY: `as_mut_slice_for_unchecked(max_sz)` succeeded and `max_sz` bounds the encoded bytes.
+    let mut unchecked_enc = EncoderImpl::new(
+        unsafe { write::UncheckedSliceWriter::new(ptr) },
+        *encoder.config(),
+    );
+    if let Err(e) = f(&mut unchecked_enc) {
+        return Some(Err(e));
+    }
+    // SAFETY: `unchecked_enc.writer().ptr` stays within `[ptr, ptr + max_sz]`.
+    let used = unsafe { unchecked_enc.writer().ptr.offset_from_unsigned(ptr) };
+    // SAFETY: `used` bytes at `ptr` were initialized.
+    unsafe { encoder.writer().advance_unchecked(used) };
+    Some(Ok(()))
 }
 
 /// Encode the variant of the given option. Will not encode the option itself.
