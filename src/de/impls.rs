@@ -360,12 +360,18 @@ impl<Context> Decode<Context> for f64 {
 impl_borrow_decode!(f64);
 
 impl<Context, T: Decode<Context>> Decode<Context> for Wrapping<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self(T::decode(decoder)?))
     }
 }
 impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Wrapping<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -375,6 +381,9 @@ impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for
 }
 
 impl<Context, T: Decode<Context>> Decode<Context> for Reverse<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self(T::decode(decoder)?))
@@ -382,6 +391,9 @@ impl<Context, T: Decode<Context>> Decode<Context> for Reverse<T> {
 }
 
 impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Reverse<T> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -391,13 +403,16 @@ impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for
 }
 
 impl<Context> Decode<Context> for char {
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-        let mut array = [0u8; 4];
+        let first = decoder.reader().read_u8()?;
+        if crate::utils::is_likely!(first < 0x80) {
+            decoder.claim_bytes_read(1)?;
+            return Ok(first as Self);
+        }
 
-        // Look at the first byte to see how many bytes must be read
-        decoder.reader().read(&mut array[..1])?;
-
-        let width = utf8_char_width(array[0]);
+        let mut array = [first, 0, 0, 0];
+        let width = utf8_char_width(first);
         if width == 0 {
             return crate::error::cold_decode_error_invalid_char_encoding(array);
         }
@@ -405,9 +420,6 @@ impl<Context> Decode<Context> for char {
         // case the amount of bytes read from `char` can vary wildly, and it should
         // only read up to 4 bytes too much.
         decoder.claim_bytes_read(width)?;
-        if width == 1 {
-            return Ok(array[0] as Self);
-        }
 
         // read the remaining pain
         decoder.reader().read(&mut array[1..width])?;
@@ -776,6 +788,9 @@ impl<Context, T> Decode<Context> for Cell<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = T::decode(decoder)?;
@@ -787,6 +802,9 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for Cell<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -800,6 +818,9 @@ impl<Context, T> Decode<Context> for RefCell<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = T::decode(decoder)?;
@@ -811,6 +832,9 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for RefCell<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -821,11 +845,19 @@ where
 }
 
 impl<Context> Decode<Context> for Duration {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(12);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         const NANOS_PER_SEC: u64 = 1_000_000_000;
-        let secs: u64 = Decode::decode(decoder)?;
-        let nanos: u32 = Decode::decode(decoder)?;
+        let (secs, nanos) = if let Some(res) =
+            super::try_decode_fixed(decoder, Some(12), None, |decoder| {
+                Ok((u64::decode(decoder)?, u32::decode(decoder)?))
+            }) {
+            res?
+        } else {
+            (u64::decode(decoder)?, u32::decode(decoder)?)
+        };
         if secs.checked_add(u64::from(nanos) / NANOS_PER_SEC).is_none() {
             return crate::error::cold_decode_error_invalid_duration(secs, nanos);
         }
@@ -838,8 +870,21 @@ impl<Context, T> Decode<Context> for Range<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        if let Some(res) = super::try_decode_fixed(
+            decoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |decoder| Ok(T::decode(decoder)?..T::decode(decoder)?),
+        ) {
+            return res;
+        }
         let min = T::decode(decoder)?;
         let max = T::decode(decoder)?;
         Ok(min..max)
@@ -849,10 +894,23 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for Range<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
+        if let Some(res) = super::try_borrow_decode_fixed(
+            decoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |decoder| Ok(T::borrow_decode(decoder)?..T::borrow_decode(decoder)?),
+        ) {
+            return res;
+        }
         let min = T::borrow_decode(decoder)?;
         let max = T::borrow_decode(decoder)?;
         Ok(min..max)
@@ -863,8 +921,21 @@ impl<Context, T> Decode<Context> for RangeInclusive<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        if let Some(res) = super::try_decode_fixed(
+            decoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |decoder| Ok(Self::new(T::decode(decoder)?, T::decode(decoder)?)),
+        ) {
+            return res;
+        }
         let min = T::decode(decoder)?;
         let max = T::decode(decoder)?;
         Ok(Self::new(min, max))
@@ -875,10 +946,28 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for RangeInclusive<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
+        if let Some(res) = super::try_borrow_decode_fixed(
+            decoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |decoder| {
+                Ok(Self::new(
+                    T::borrow_decode(decoder)?,
+                    T::borrow_decode(decoder)?,
+                ))
+            },
+        ) {
+            return res;
+        }
         let min = T::borrow_decode(decoder)?;
         let max = T::borrow_decode(decoder)?;
         Ok(Self::new(min, max))
@@ -910,6 +999,7 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for Bound<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {

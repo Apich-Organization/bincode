@@ -1012,6 +1012,9 @@ use crate::error::EncodeError;
 impl<T: StaticSize, const ALIGN: usize, E: Endian, Context> Decode<Context>
     for RelativePtr<T, ALIGN, E>
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self {
             offset: i32::decode(decoder)?,
@@ -1022,6 +1025,9 @@ impl<T: StaticSize, const ALIGN: usize, E: Endian, Context> Decode<Context>
 impl<'de, T: StaticSize, const ALIGN: usize, E: Endian, Context> BorrowDecode<'de, Context>
     for RelativePtr<T, ALIGN, E>
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -1032,6 +1038,10 @@ impl<'de, T: StaticSize, const ALIGN: usize, E: Endian, Context> BorrowDecode<'d
     }
 }
 impl<T: StaticSize, const ALIGN: usize, E: Endian> Encode for RelativePtr<T, ALIGN, E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(5);
+
+    #[inline(always)]
     fn encode<EN: Encoder>(
         &self,
         encoder: &mut EN,
@@ -1041,7 +1051,25 @@ impl<T: StaticSize, const ALIGN: usize, E: Endian> Encode for RelativePtr<T, ALI
 }
 
 impl<const CAP: usize, E: Endian, Context> Decode<Context> for ZeroString<CAP, E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(4), Some(CAP));
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        if let Some(res) = crate::de::try_decode_fixed(
+            decoder,
+            <Self as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED,
+            None,
+            |decoder| {
+                Ok(Self {
+                    len: u32::decode(decoder)?,
+                    data: Decode::decode(decoder)?,
+                    _marker: PhantomData,
+                })
+            },
+        ) {
+            return res;
+        }
         Ok(Self {
             len: u32::decode(decoder)?,
             data: Decode::decode(decoder)?,
@@ -1050,9 +1078,27 @@ impl<const CAP: usize, E: Endian, Context> Decode<Context> for ZeroString<CAP, E
     }
 }
 impl<'de, const CAP: usize, E: Endian, Context> BorrowDecode<'de, Context> for ZeroString<CAP, E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(4), Some(CAP));
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
+        if let Some(res) = crate::de::try_borrow_decode_fixed(
+            decoder,
+            <Self as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_FIXED,
+            None,
+            |decoder| {
+                Ok(Self {
+                    len: u32::borrow_decode(decoder)?,
+                    data: BorrowDecode::borrow_decode(decoder)?,
+                    _marker: PhantomData,
+                })
+            },
+        ) {
+            return res;
+        }
         Ok(Self {
             len: u32::borrow_decode(decoder)?,
             data: BorrowDecode::borrow_decode(decoder)?,
@@ -1061,10 +1107,34 @@ impl<'de, const CAP: usize, E: Endian, Context> BorrowDecode<'de, Context> for Z
     }
 }
 impl<const CAP: usize, E: Endian> Encode for ZeroString<CAP, E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(4), Some(CAP));
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::add_fixed_size(Some(5), Some(CAP));
+
+    #[inline(always)]
     fn encode<EN: Encoder>(
         &self,
         encoder: &mut EN,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = crate::enc::try_encode_fixed(
+            encoder,
+            <Self as Encode>::__FIXED_SIZE_BINCODE_FIXED,
+            None,
+            |encoder| {
+                self.len.encode(encoder)?;
+                self.data.encode(encoder)
+            },
+        ) {
+            return res;
+        }
+        if let Some(res) =
+            crate::enc::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.len.encode(encoder)?;
+                self.data.encode(encoder)
+            })
+        {
+            return res;
+        }
         self.len.encode(encoder)?;
         self.data.encode(encoder)
     }
@@ -1073,7 +1143,18 @@ impl<const CAP: usize, E: Endian> Encode for ZeroString<CAP, E> {
 impl<T: StaticSize, const ALIGN: usize, E: Endian, Context> Decode<Context>
     for ZeroSlice<T, ALIGN, E>
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        if let Some(res) = crate::de::try_decode_fixed(decoder, Some(8), None, |decoder| {
+            Ok(Self {
+                len: u32::decode(decoder)?,
+                ptr: RelativePtr::decode(decoder)?,
+            })
+        }) {
+            return res;
+        }
         Ok(Self {
             len: u32::decode(decoder)?,
             ptr: RelativePtr::decode(decoder)?,
@@ -1083,9 +1164,20 @@ impl<T: StaticSize, const ALIGN: usize, E: Endian, Context> Decode<Context>
 impl<'de, T: StaticSize, const ALIGN: usize, E: Endian, Context> BorrowDecode<'de, Context>
     for ZeroSlice<T, ALIGN, E>
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
+        if let Some(res) = crate::de::try_borrow_decode_fixed(decoder, Some(8), None, |decoder| {
+            Ok(Self {
+                len: u32::borrow_decode(decoder)?,
+                ptr: RelativePtr::borrow_decode(decoder)?,
+            })
+        }) {
+            return res;
+        }
         Ok(Self {
             len: u32::borrow_decode(decoder)?,
             ptr: RelativePtr::borrow_decode(decoder)?,
@@ -1093,16 +1185,37 @@ impl<'de, T: StaticSize, const ALIGN: usize, E: Endian, Context> BorrowDecode<'d
     }
 }
 impl<T: StaticSize, const ALIGN: usize, E: Endian> Encode for ZeroSlice<T, ALIGN, E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(10);
+
+    #[inline(always)]
     fn encode<EN: Encoder>(
         &self,
         encoder: &mut EN,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = crate::enc::try_encode_fixed(encoder, Some(8), None, |encoder| {
+            self.len.encode(encoder)?;
+            self.ptr.encode(encoder)
+        }) {
+            return res;
+        }
+        if let Some(res) =
+            crate::enc::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.len.encode(encoder)?;
+                self.ptr.encode(encoder)
+            })
+        {
+            return res;
+        }
         self.len.encode(encoder)?;
         self.ptr.encode(encoder)
     }
 }
 
 impl<E: Endian, Context> Decode<Context> for ZeroStr<E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self {
             slice: ZeroSlice::decode(decoder)?,
@@ -1110,6 +1223,9 @@ impl<E: Endian, Context> Decode<Context> for ZeroStr<E> {
     }
 }
 impl<'de, E: Endian, Context> BorrowDecode<'de, Context> for ZeroStr<E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -1119,6 +1235,10 @@ impl<'de, E: Endian, Context> BorrowDecode<'de, Context> for ZeroStr<E> {
     }
 }
 impl<E: Endian> Encode for ZeroStr<E> {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(8);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(10);
+
+    #[inline(always)]
     fn encode<EN: Encoder>(
         &self,
         encoder: &mut EN,

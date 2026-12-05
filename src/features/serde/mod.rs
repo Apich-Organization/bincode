@@ -253,10 +253,12 @@ impl serde::ser::Error for crate::error::EncodeError {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Compat<T>(pub T);
 
+// Arbitrary `serde` types expose no compile-time wire-size metadata (`__FIXED_SIZE_*` / `__VARINT_MAX_SIZE`).
 impl<Context, T> crate::Decode<Context> for Compat<T>
 where
     T: serde::de::DeserializeOwned,
 {
+    #[inline(always)]
     fn decode<D: crate::de::Decoder>(decoder: &mut D) -> Result<Self, crate::error::DecodeError> {
         let serde_decoder = de_owned::SerdeDecoder { de: decoder };
         T::deserialize(serde_decoder).map(Compat)
@@ -266,6 +268,7 @@ impl<'de, T, Context> crate::BorrowDecode<'de, Context> for Compat<T>
 where
     T: serde::de::DeserializeOwned,
 {
+    #[inline(always)]
     fn borrow_decode<D: crate::de::BorrowDecoder<'de>>(
         decoder: &mut D
     ) -> Result<Self, crate::error::DecodeError> {
@@ -278,6 +281,7 @@ impl<T> crate::Encode for Compat<T>
 where
     T: serde::Serialize,
 {
+    #[inline(always)]
     fn encode<E: crate::enc::Encoder>(
         &self,
         encoder: &mut E,
@@ -320,10 +324,12 @@ where
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct BorrowCompat<T>(pub T);
 
+// Arbitrary `serde` borrowed types expose no compile-time wire-size metadata.
 impl<'de, T, Context> crate::de::BorrowDecode<'de, Context> for BorrowCompat<T>
 where
     T: serde::de::Deserialize<'de>,
 {
+    #[inline(always)]
     fn borrow_decode<D: crate::de::BorrowDecoder<'de>>(
         decoder: &mut D
     ) -> Result<Self, crate::error::DecodeError> {
@@ -339,6 +345,7 @@ impl<T> crate::Encode for BorrowCompat<T>
 where
     T: serde::Serialize,
 {
+    #[inline(always)]
     fn encode<E: crate::enc::Encoder>(
         &self,
         encoder: &mut E,

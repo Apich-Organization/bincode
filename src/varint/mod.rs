@@ -6,6 +6,8 @@ mod encode_unsigned;
 #[cfg(feature = "alloc")]
 pub mod simd;
 
+#[allow(unused_imports)]
+pub use self::batch::unsigned_varint_len;
 pub use self::batch::varint_slice_len;
 
 pub use self::decode_signed::varint_decode_i16;

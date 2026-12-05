@@ -29,6 +29,21 @@ macro_rules! impl_tuple {
 
              #[inline(always)]
             fn borrow_decode<BD: BorrowDecoder<'de, Context = Context>>(decoder: &mut BD) -> Result<Self, DecodeError> {
+                if Self::decode_multi_field()
+                    && let Some(res) = super::try_borrow_decode_fixed(
+                        decoder,
+                        Self::__FIXED_SIZE_BINCODE_FIXED,
+                        Self::__FIXED_SIZE_BINCODE_VARINT,
+                        |decoder| {
+                            Ok((
+                                $first::borrow_decode(decoder)?,
+                                $($extra :: borrow_decode(decoder)?, )*
+                            ))
+                        },
+                    )
+                {
+                    return res;
+                }
                 Ok((
                     $first::borrow_decode(decoder)?,
                     $($extra :: borrow_decode(decoder)?, )*
@@ -58,6 +73,21 @@ macro_rules! impl_tuple {
 
             #[inline(always)]
             fn decode<DE: Decoder<Context = Context>>(decoder: &mut DE) -> Result<Self, DecodeError> {
+                if Self::decode_multi_field()
+                    && let Some(res) = super::try_decode_fixed(
+                        decoder,
+                        Self::__FIXED_SIZE_BINCODE_FIXED,
+                        Self::__FIXED_SIZE_BINCODE_VARINT,
+                        |decoder| {
+                            Ok((
+                                $first::decode(decoder)?,
+                                $($extra :: decode(decoder)?, )*
+                            ))
+                        },
+                    )
+                {
+                    return res;
+                }
                 Ok((
                     $first::decode(decoder)?,
                     $($extra :: decode(decoder)?, )*
@@ -66,6 +96,44 @@ macro_rules! impl_tuple {
         }
     }
 }
+
+trait TupleDecodeArityHint {
+    fn decode_multi_field() -> bool;
+}
+
+impl<A> TupleDecodeArityHint for (A,) {
+    #[inline(always)]
+    fn decode_multi_field() -> bool {
+        false
+    }
+}
+
+macro_rules! impl_tuple_decode_arity_multi {
+    ($($ty:ident),+) => {
+        impl<$($ty),+> TupleDecodeArityHint for ($($ty,)+) {
+            #[inline(always)]
+            fn decode_multi_field() -> bool {
+                true
+            }
+        }
+    };
+}
+
+impl_tuple_decode_arity_multi!(A, B);
+impl_tuple_decode_arity_multi!(A, B, C);
+impl_tuple_decode_arity_multi!(A, B, C, D);
+impl_tuple_decode_arity_multi!(A, B, C, D, E);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K, L);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K, L, M);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K, L, M, N);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O);
+impl_tuple_decode_arity_multi!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 
 impl_tuple!(A);
 impl_tuple!(A, B);

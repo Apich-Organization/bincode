@@ -886,10 +886,52 @@ where
     ) -> Result<(), EncodeError> {
         match self {
             | Ok(val) => {
+                if let Some(res) = super::try_encode_fixed(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(4), T::__FIXED_SIZE_BINCODE_FIXED),
+                    crate::utils::add_fixed_size(Some(1), T::__FIXED_SIZE_BINCODE_VARINT),
+                    |encoder| {
+                        0u32.encode(encoder)?;
+                        val.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
+                if let Some(res) = super::try_encode_varint_bounded(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(1), T::__VARINT_MAX_SIZE),
+                    |encoder| {
+                        0u32.encode(encoder)?;
+                        val.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
                 encoder.encode_variant_index(0)?;
                 val.encode(encoder)
             },
             | Err(err) => {
+                if let Some(res) = super::try_encode_fixed(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(4), U::__FIXED_SIZE_BINCODE_FIXED),
+                    crate::utils::add_fixed_size(Some(1), U::__FIXED_SIZE_BINCODE_VARINT),
+                    |encoder| {
+                        1u32.encode(encoder)?;
+                        err.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
+                if let Some(res) = super::try_encode_varint_bounded(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(1), U::__VARINT_MAX_SIZE),
+                    |encoder| {
+                        1u32.encode(encoder)?;
+                        err.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
                 encoder.encode_variant_index(1)?;
                 err.encode(encoder)
             },
@@ -918,6 +960,10 @@ impl<T> Encode for RefCell<T>
 where
     T: Encode + ?Sized,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -983,6 +1029,25 @@ where
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = super::try_encode_fixed(
+            encoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |encoder| {
+                self.start.encode(encoder)?;
+                self.end.encode(encoder)
+            },
+        ) {
+            return res;
+        }
+        if let Some(res) =
+            super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.start.encode(encoder)?;
+                self.end.encode(encoder)
+            })
+        {
+            return res;
+        }
         self.start.encode(encoder)?;
         self.end.encode(encoder)?;
         Ok(())
@@ -1004,6 +1069,25 @@ where
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = super::try_encode_fixed(
+            encoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |encoder| {
+                self.start().encode(encoder)?;
+                self.end().encode(encoder)
+            },
+        ) {
+            return res;
+        }
+        if let Some(res) =
+            super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.start().encode(encoder)?;
+                self.end().encode(encoder)
+            })
+        {
+            return res;
+        }
         self.start().encode(encoder)?;
         self.end().encode(encoder)?;
         Ok(())
@@ -1027,10 +1111,48 @@ where
                 0u32.encode(encoder)?;
             },
             | Self::Included(val) => {
+                if let Some(res) = super::try_encode_fixed(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(4), T::__FIXED_SIZE_BINCODE_FIXED),
+                    crate::utils::add_fixed_size(Some(1), T::__FIXED_SIZE_BINCODE_VARINT),
+                    |encoder| {
+                        1u32.encode(encoder)?;
+                        val.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
+                if let Some(res) =
+                    super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                        1u32.encode(encoder)?;
+                        val.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 1u32.encode(encoder)?;
                 val.encode(encoder)?;
             },
             | Self::Excluded(val) => {
+                if let Some(res) = super::try_encode_fixed(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(4), T::__FIXED_SIZE_BINCODE_FIXED),
+                    crate::utils::add_fixed_size(Some(1), T::__FIXED_SIZE_BINCODE_VARINT),
+                    |encoder| {
+                        2u32.encode(encoder)?;
+                        val.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
+                if let Some(res) =
+                    super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                        2u32.encode(encoder)?;
+                        val.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 2u32.encode(encoder)?;
                 val.encode(encoder)?;
             },

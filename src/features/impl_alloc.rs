@@ -1538,6 +1538,8 @@ impl Encode for String {
     }
 }
 
+// Heap-indirected smart pointers (`Box`, `Rc`, `Arc`) intentionally keep `__FIXED_SIZE_*` and
+// `__VARINT_MAX_SIZE` as `None` to avoid compile-time const-eval cycles (`E0391`) on recursive types.
 impl<Context, T> Decode<Context> for Box<T>
 where
     T: Decode<Context>,
@@ -1603,6 +1605,11 @@ where
     T: ToOwned + ?Sized,
     <T as ToOwned>::Owned: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        <<T as ToOwned>::Owned as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        <<T as ToOwned>::Owned as Decode<Context>>::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = <T as ToOwned>::Owned::decode(decoder)?;
@@ -1614,6 +1621,11 @@ where
     T: ToOwned + ?Sized,
     &'cow T: BorrowDecode<'cow, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        <&'cow T as BorrowDecode<'cow, Context>>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        <&'cow T as BorrowDecode<'cow, Context>>::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'cow, Context = Context>>(
         decoder: &mut D
@@ -1628,6 +1640,10 @@ where
     T: ToOwned + ?Sized,
     for<'a> &'a T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = <&T as Encode>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = <&T as Encode>::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = <&T as Encode>::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,

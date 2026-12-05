@@ -465,6 +465,7 @@ impl CborValue {
     }
 }
 
+// Recursive CBOR AST (`Array`/`Map`/`Bytes`/`Text`); wire size is unbounded, so static size metadata stays `None`.
 impl Encode for CborValue {
     #[inline]
     fn encode<E: Encoder>(

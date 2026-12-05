@@ -34,7 +34,12 @@ where
 }
 
 impl<T: Encode, const CAP: usize> Encode for BoundedVec<T, CAP> {
-    #[inline]
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::add_fixed_size(
+        Some(crate::varint::unsigned_varint_len(CAP as u64)),
+        crate::utils::mul_fixed_size(T::__VARINT_MAX_SIZE, CAP),
+    );
+
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -47,18 +52,43 @@ impl<T: Encode, const CAP: usize> Encode for BoundedVec<T, CAP> {
 }
 
 impl<Context, T: Decode<Context>, const CAP: usize> Decode<Context> for BoundedVec<T, CAP> {
-    #[inline]
+    #[inline(always)]
+    #[allow(unsafe_code)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         // Decode length first and validate BEFORE allocating
         let len = crate::de::decode_slice_len(decoder)?;
         if len > CAP {
             return crate::error::cold_decode_error_other("BoundedVec length exceeds capacity");
         }
+        if len == 0 {
+            return Ok(Self(Vec::new()));
+        }
 
         decoder.claim_container_read::<T>(len)?;
-        let mut vec = Vec::with_capacity(len);
+        let mut vec = Vec::<T>::with_capacity(len);
+        if crate::utils::is_pod_bulk_copy::<D::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
+            let bytes_len = len * core::mem::size_of::<T>();
+            // SAFETY: `vec` has capacity `len` and `bytes_len` bytes are initialized by `read_uninit`.
+            unsafe {
+                let slice = core::slice::from_raw_parts_mut(
+                    vec.as_mut_ptr().cast::<core::mem::MaybeUninit<u8>>(),
+                    bytes_len,
+                );
+                crate::de::read::read_uninit(decoder.reader(), slice)?;
+                vec.set_len(len);
+            }
+            return Ok(Self(vec));
+        }
+
+        let has_limit = <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some();
         for _ in 0..len {
-            decoder.unclaim_bytes_read(core::mem::size_of::<T>());
+            if has_limit {
+                decoder.unclaim_bytes_read(core::mem::size_of::<T>());
+            }
             vec.push(T::decode(decoder)?);
         }
         Ok(Self(vec))
@@ -68,6 +98,8 @@ impl<Context, T: Decode<Context>, const CAP: usize> Decode<Context> for BoundedV
 impl<'de, Context, T: BorrowDecode<'de, Context>, const CAP: usize> BorrowDecode<'de, Context>
     for BoundedVec<T, CAP>
 {
+    #[inline(always)]
+    #[allow(unsafe_code)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -76,11 +108,35 @@ impl<'de, Context, T: BorrowDecode<'de, Context>, const CAP: usize> BorrowDecode
         if len > CAP {
             return crate::error::cold_decode_error_other("BoundedVec length exceeds capacity");
         }
+        if len == 0 {
+            return Ok(Self(Vec::new()));
+        }
 
         decoder.claim_container_read::<T>(len)?;
-        let mut vec = Vec::with_capacity(len);
+        let mut vec = Vec::<T>::with_capacity(len);
+        if crate::utils::is_pod_bulk_copy::<D::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
+            let bytes_len = len * core::mem::size_of::<T>();
+            // SAFETY: `vec` has capacity `len` and `bytes_len` bytes are initialized by `read_uninit`.
+            unsafe {
+                let slice = core::slice::from_raw_parts_mut(
+                    vec.as_mut_ptr().cast::<core::mem::MaybeUninit<u8>>(),
+                    bytes_len,
+                );
+                crate::de::read::read_uninit(decoder.reader(), slice)?;
+                vec.set_len(len);
+            }
+            return Ok(Self(vec));
+        }
+
+        let has_limit = <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some();
         for _ in 0..len {
-            decoder.unclaim_bytes_read(core::mem::size_of::<T>());
+            if has_limit {
+                decoder.unclaim_bytes_read(core::mem::size_of::<T>());
+            }
             vec.push(T::borrow_decode(decoder)?);
         }
         Ok(Self(vec))
@@ -99,7 +155,12 @@ impl<const CAP: usize> StaticSize for BoundedString<CAP> {
 }
 
 impl<const CAP: usize> Encode for BoundedString<CAP> {
-    #[inline]
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::add_fixed_size(
+        Some(crate::varint::unsigned_varint_len(CAP as u64)),
+        Some(CAP),
+    );
+
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -112,19 +173,33 @@ impl<const CAP: usize> Encode for BoundedString<CAP> {
 }
 
 impl<Context, const CAP: usize> Decode<Context> for BoundedString<CAP> {
-    #[inline]
+    #[inline(always)]
+    #[allow(unsafe_code)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         // Decode byte length first and validate BEFORE allocating
         let len = crate::de::decode_slice_len(decoder)?;
         if len > CAP {
             return crate::error::cold_decode_error_other("BoundedString length exceeds capacity");
         }
+        if len == 0 {
+            return Ok(Self(String::new()));
+        }
 
         decoder.claim_container_read::<u8>(len)?;
-        let mut bytes = alloc::vec![0u8; len];
-        decoder.reader().read(&mut bytes)?;
-        let s = String::from_utf8(bytes)
-            .map_err(|e| crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err())?;
+        let mut bytes = Vec::with_capacity(len);
+        crate::de::read::read_uninit(decoder.reader(), &mut bytes.spare_capacity_mut()[..len])?;
+        // SAFETY: `read_uninit` initialized all `len` bytes in `bytes.spare_capacity_mut()`.
+        unsafe {
+            bytes.set_len(len);
+        }
+        let s = if crate::utils::is_likely!(crate::utils::is_ascii_fast(&bytes)) {
+            // SAFETY: `is_ascii_fast` verified every byte is `< 0x80`, which is valid UTF-8.
+            unsafe { String::from_utf8_unchecked(bytes) }
+        } else {
+            String::from_utf8(bytes).map_err(|e| {
+                crate::error::cold_decode_error_utf8::<()>(e.utf8_error()).unwrap_err()
+            })?
+        };
         Ok(Self(s))
     }
 }
