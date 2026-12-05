@@ -180,6 +180,44 @@ pub const fn is_pod_bulk_copy<C: crate::config::Config>(
     }
 }
 
+/// Issues a non-faulting read prefetch hint for `ptr` when supported by the target.
+///
+/// # Safety
+///
+/// `ptr` does not need to be dereferenceable on architectures where prefetch is a hint,
+/// but callers should only pass pointers derived from valid allocations.
+#[cfg(feature = "alloc")]
+#[inline(always)]
+#[allow(unsafe_code, unused_variables)]
+pub(crate) unsafe fn prefetch_read(ptr: *const u8) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse"))]
+    // SAFETY: `_mm_prefetch` is a non-faulting hint.
+    unsafe {
+        core::arch::x86_64::_mm_prefetch(ptr.cast::<i8>(), core::arch::x86_64::_MM_HINT_T0);
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `prfm pldl1keep` is a non-faulting prefetch hint.
+    unsafe {
+        core::arch::asm!(
+            "prfm pldl1keep, [{ptr}]",
+            ptr = in(reg) ptr,
+            options(nostack, preserves_flags, readonly)
+        );
+    }
+    #[cfg(all(
+        any(target_arch = "riscv64", target_arch = "riscv32"),
+        target_feature = "zicbop"
+    ))]
+    // SAFETY: `prefetch.r` (Zicbop) is a non-faulting cache prefetch hint.
+    unsafe {
+        core::arch::asm!(
+            "prefetch.r 0({ptr})",
+            ptr = in(reg) ptr,
+            options(nostack, preserves_flags, readonly)
+        );
+    }
+}
+
 /// Returns `true` if `bytes` contains only ASCII bytes (`< 0x80`), using overlapping loads and SIMD.
 #[inline(always)]
 #[must_use]
@@ -281,9 +319,47 @@ pub(crate) fn is_ascii_fast(bytes: &[u8]) -> bool {
         return vmaxvq_u8(vorrq_u8(acc1, acc2)) < 0x80;
     }
 
+    #[cfg(all(
+        any(target_arch = "riscv64", target_arch = "riscv32"),
+        target_feature = "v"
+    ))]
+    // SAFETY: `len >= 16` and RISC-V Vector extension (`v`) is enabled on this target.
+    unsafe {
+        let mut rem = len;
+        let mut p = ptr;
+        while rem > 0 {
+            let vl: usize;
+            let first: isize;
+            core::arch::asm!(
+                "vsetvli {vl}, {rem}, e8, m1, ta, ma",
+                "vle8.v v8, ({p})",
+                "vmsgtu.vx v0, v8, {limit}",
+                "vfirst.m {first}, v0",
+                rem = in(reg) rem,
+                p = in(reg) p,
+                limit = in(reg) 0x7Fu8,
+                vl = out(reg) vl,
+                first = out(reg) first,
+                out("v0") _,
+                out("v8") _,
+                options(nostack, readonly),
+            );
+            if first >= 0 {
+                return false;
+            }
+            p = p.add(vl);
+            rem -= vl;
+        }
+        return true;
+    }
+
     #[cfg(not(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
-        all(target_arch = "aarch64", target_feature = "neon")
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(
+            any(target_arch = "riscv64", target_arch = "riscv32"),
+            target_feature = "v"
+        )
     )))]
     {
         // SAFETY: `len >= 16` guarantees all 8-byte unaligned loads stay within `bytes`.

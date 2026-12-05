@@ -417,6 +417,7 @@ impl<W: std::io::Write> Drop for IoWriter<'_, W> {
     }
 }
 
+// Dynamically sized byte/path wrappers: delegate directly to `[u8]` / `str` / `Vec<u8>` / `String` fast paths.
 impl Encode for &CStr {
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -453,6 +454,10 @@ impl<T> Encode for Mutex<T>
 where
     T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -470,6 +475,9 @@ impl<Context, T> Decode<Context> for Mutex<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = T::decode(decoder)?;
@@ -480,6 +488,9 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for Mutex<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -493,6 +504,10 @@ impl<T> Encode for RwLock<T>
 where
     T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -510,6 +525,9 @@ impl<Context, T> Decode<Context> for RwLock<T>
 where
     T: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = T::decode(decoder)?;
@@ -520,6 +538,9 @@ impl<'de, T, Context> BorrowDecode<'de, Context> for RwLock<T>
 where
     T: BorrowDecode<'de, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
@@ -530,6 +551,9 @@ where
 }
 
 impl Encode for SystemTime {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(12);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(14);
+
     #[inline]
     fn encode<E: Encoder>(
         &self,
@@ -547,6 +571,8 @@ impl Encode for SystemTime {
 }
 
 impl<Context> Decode<Context> for SystemTime {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(12);
+
     #[inline]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let duration = Duration::decode(decoder)?;
@@ -557,6 +583,7 @@ impl<Context> Decode<Context> for SystemTime {
 }
 impl_borrow_decode!(SystemTime);
 
+// Dynamically sized path wrapper; delegates directly to `encode_str` / `&str` borrow-decode.
 impl Encode for &'_ Path {
     #[inline(always)]
     fn encode<E: Encoder>(
@@ -601,6 +628,8 @@ impl<Context> Decode<Context> for PathBuf {
 impl_borrow_decode!(PathBuf);
 
 impl Encode for IpAddr {
+    const __VARINT_MAX_SIZE: Option<usize> = Some(17);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -608,10 +637,26 @@ impl Encode for IpAddr {
     ) -> Result<(), EncodeError> {
         match self {
             | Self::V4(v4) => {
+                if let Some(res) =
+                    crate::enc::try_encode_fixed(encoder, Some(8), Some(5), |encoder| {
+                        0u32.encode(encoder)?;
+                        v4.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 0u32.encode(encoder)?;
                 v4.encode(encoder)
             },
             | Self::V6(v6) => {
+                if let Some(res) =
+                    crate::enc::try_encode_fixed(encoder, Some(20), Some(17), |encoder| {
+                        1u32.encode(encoder)?;
+                        v6.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 1u32.encode(encoder)?;
                 v6.encode(encoder)
             },
@@ -638,46 +683,62 @@ impl<Context> Decode<Context> for IpAddr {
 impl_borrow_decode!(IpAddr);
 
 impl Encode for Ipv4Addr {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(4);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(4);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        encoder.writer().write(&self.octets())
+        encoder
+            .writer()
+            .write_u32(u32::from_ne_bytes(self.octets()))
     }
 }
 
 impl<Context> Decode<Context> for Ipv4Addr {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(4);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(4);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-        let mut buff = [0u8; 4];
-        decoder.reader().read(&mut buff)?;
-        Ok(Self::from(buff))
+        Ok(Self::from(decoder.reader().read_u32()?.to_ne_bytes()))
     }
 }
 impl_borrow_decode!(Ipv4Addr);
 
 impl Encode for Ipv6Addr {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(16);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(16);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        encoder.writer().write(&self.octets())
+        encoder
+            .writer()
+            .write_u128(u128::from_ne_bytes(self.octets()))
     }
 }
 
 impl<Context> Decode<Context> for Ipv6Addr {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(16);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = Some(16);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-        let mut buff = [0u8; 16];
-        decoder.reader().read(&mut buff)?;
-        Ok(Self::from(buff))
+        Ok(Self::from(decoder.reader().read_u128()?.to_ne_bytes()))
     }
 }
 impl_borrow_decode!(Ipv6Addr);
 
 impl Encode for SocketAddr {
+    const __VARINT_MAX_SIZE: Option<usize> = Some(30);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -685,10 +746,34 @@ impl Encode for SocketAddr {
     ) -> Result<(), EncodeError> {
         match self {
             | Self::V4(v4) => {
+                if let Some(res) =
+                    crate::enc::try_encode_fixed(encoder, Some(10), None, |encoder| {
+                        0u32.encode(encoder)?;
+                        v4.encode(encoder)
+                    })
+                {
+                    return res;
+                }
+                if let Some(res) =
+                    crate::enc::try_encode_varint_bounded(encoder, Some(8), |encoder| {
+                        0u32.encode(encoder)?;
+                        v4.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 0u32.encode(encoder)?;
                 v4.encode(encoder)
             },
             | Self::V6(v6) => {
+                if let Some(res) =
+                    crate::enc::try_encode_varint_bounded(encoder, Some(30), |encoder| {
+                        1u32.encode(encoder)?;
+                        v6.encode(encoder)
+                    })
+                {
+                    return res;
+                }
                 1u32.encode(encoder)?;
                 v6.encode(encoder)
             },
@@ -715,19 +800,45 @@ impl<Context> Decode<Context> for SocketAddr {
 impl_borrow_decode!(SocketAddr);
 
 impl Encode for SocketAddrV4 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(6);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(7);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = crate::enc::try_encode_fixed(encoder, Some(6), None, |encoder| {
+            self.ip().encode(encoder)?;
+            self.port().encode(encoder)
+        }) {
+            return res;
+        }
+        if let Some(res) =
+            crate::enc::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.ip().encode(encoder)?;
+                self.port().encode(encoder)
+            })
+        {
+            return res;
+        }
         self.ip().encode(encoder)?;
         self.port().encode(encoder)
     }
 }
 
 impl<Context> Decode<Context> for SocketAddrV4 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(6);
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        if let Some(res) = crate::de::try_decode_fixed(decoder, Some(6), None, |decoder| {
+            let ip = Ipv4Addr::decode(decoder)?;
+            let port = u16::decode(decoder)?;
+            Ok(Self::new(ip, port))
+        }) {
+            return res;
+        }
         let ip = Ipv4Addr::decode(decoder)?;
         let port = u16::decode(decoder)?;
         Ok(Self::new(ip, port))
@@ -735,12 +846,45 @@ impl<Context> Decode<Context> for SocketAddrV4 {
 }
 impl_borrow_decode!(SocketAddrV4);
 
+// `__FIXED_SIZE_BINCODE_FIXED` stays `None` because `compact_net` changes fixed size (18 vs 26 bytes);
+// both fixed sizes are handled explicitly in `encode`/`decode` below.
 impl Encode for SocketAddrV6 {
+    const __VARINT_MAX_SIZE: Option<usize> = Some(29);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
+        let fixed_sz = if encoder.config().is_compact_net() {
+            18
+        } else {
+            26
+        };
+        if let Some(res) = crate::enc::try_encode_fixed(encoder, Some(fixed_sz), None, |encoder| {
+            self.ip().encode(encoder)?;
+            self.port().encode(encoder)?;
+            if !encoder.config().is_compact_net() {
+                self.flowinfo().encode(encoder)?;
+                self.scope_id().encode(encoder)?;
+            }
+            Ok(())
+        }) {
+            return res;
+        }
+        if let Some(res) =
+            crate::enc::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.ip().encode(encoder)?;
+                self.port().encode(encoder)?;
+                if !encoder.config().is_compact_net() {
+                    self.flowinfo().encode(encoder)?;
+                    self.scope_id().encode(encoder)?;
+                }
+                Ok(())
+            })
+        {
+            return res;
+        }
         self.ip().encode(encoder)?;
         self.port().encode(encoder)?;
         if !encoder.config().is_compact_net() {
@@ -754,6 +898,24 @@ impl Encode for SocketAddrV6 {
 impl<Context> Decode<Context> for SocketAddrV6 {
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        let fixed_sz = if decoder.config().is_compact_net() {
+            18
+        } else {
+            26
+        };
+        if let Some(res) = crate::de::try_decode_fixed(decoder, Some(fixed_sz), None, |decoder| {
+            let ip = Ipv6Addr::decode(decoder)?;
+            let port = u16::decode(decoder)?;
+            if decoder.config().is_compact_net() {
+                Ok(Self::new(ip, port, 0, 0))
+            } else {
+                let flowinfo = u32::decode(decoder)?;
+                let scope_id = u32::decode(decoder)?;
+                Ok(Self::new(ip, port, flowinfo, scope_id))
+            }
+        }) {
+            return res;
+        }
         let ip = Ipv6Addr::decode(decoder)?;
         let port = u16::decode(decoder)?;
         if decoder.config().is_compact_net() {
@@ -793,6 +955,41 @@ where
             );
         } else {
             encoder.encode_map_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(key_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    K::__FIXED_SIZE_BINCODE_FIXED,
+                    K::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(val_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    V::__FIXED_SIZE_BINCODE_FIXED,
+                    V::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(pair_sz) = key_sz.checked_add(val_sz)
+                && let Some(total) = self.len().checked_mul(pair_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each entry
+                    // writes exactly `pair_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for (k, v) in self {
+                        Encode::encode(k, &mut unchecked_enc)?;
+                        Encode::encode(v, &mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for (k, v) in self {
                 Encode::encode(k, encoder)?;
                 Encode::encode(v, encoder)?;
@@ -808,7 +1005,7 @@ where
     V: Decode<Context>,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let len = decoder.decode_map_len()?;
         let is_bincode = matches!(
@@ -829,6 +1026,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
@@ -855,7 +1055,7 @@ where
     V: BorrowDecode<'de, Context>,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -878,6 +1078,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
@@ -904,7 +1107,7 @@ where
     T: Decode<Context> + Eq + Hash,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let len = decoder.decode_slice_len()?;
         let is_bincode = matches!(
@@ -924,6 +1127,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<T>(len)?;
 
@@ -949,7 +1155,7 @@ where
     T: BorrowDecode<'de, Context> + Eq + Hash,
     S: std::hash::BuildHasher + Default,
 {
-    #[inline]
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -971,6 +1177,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::with_hasher(S::default()));
         }
         decoder.claim_container_read::<T>(len)?;
 
@@ -1015,6 +1224,35 @@ where
             );
         } else {
             encoder.encode_slice_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(elem_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    T::__FIXED_SIZE_BINCODE_FIXED,
+                    T::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(total) = self.len().checked_mul(elem_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each item
+                    // writes exactly `elem_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for item in self {
+                        item.encode(&mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for item in self {
                 item.encode(encoder)?;
             }

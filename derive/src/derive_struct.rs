@@ -81,6 +81,61 @@ fn fixed_size_const_exprs(
     Ok(Some((fixed_expr, varint_expr)))
 }
 
+fn varint_max_size_const_expr(
+    fields: Option<&Fields>,
+    crate_name: &str,
+) -> Result<Option<String>> {
+    let Some(fields) = fields else {
+        return Ok(Some("core::option::Option::Some(0)".to_string()));
+    };
+    let mut parts = Vec::new();
+    match fields {
+        | Fields::Struct(s) => {
+            for (_ident, field) in s {
+                let attrs = field
+                    .attributes
+                    .get_attribute::<FieldAttributes>()?
+                    .unwrap_or_default();
+                if attrs.with_serde {
+                    return Ok(None);
+                }
+                let ty = field.type_string();
+                if ty.contains('&') {
+                    return Ok(None);
+                }
+                parts.push(format!(
+                    "sz = {crate_name}::utils::add_fixed_size(sz, <{ty} as {crate_name}::Encode>::__VARINT_MAX_SIZE);"
+                ));
+            }
+        },
+        | Fields::Tuple(t) => {
+            for field in t {
+                let attrs = field
+                    .attributes
+                    .get_attribute::<FieldAttributes>()?
+                    .unwrap_or_default();
+                if attrs.with_serde {
+                    return Ok(None);
+                }
+                let ty = field.type_string();
+                if ty.contains('&') {
+                    return Ok(None);
+                }
+                parts.push(format!(
+                    "sz = {crate_name}::utils::add_fixed_size(sz, <{ty} as {crate_name}::Encode>::__VARINT_MAX_SIZE);"
+                ));
+            }
+        },
+    }
+    if parts.is_empty() {
+        return Ok(Some("core::option::Option::Some(0)".to_string()));
+    }
+    Ok(Some(format!(
+        "{{ let mut sz: core::option::Option<usize> = core::option::Option::Some(0); {} sz }}",
+        parts.join(" ")
+    )))
+}
+
 fn pod_const_exprs(
     fields: Option<&Fields>,
     trait_path: &str,
@@ -300,6 +355,20 @@ impl DeriveStruct {
                 })?;
         }
 
+        if !has_lifetimes
+            && self.attributes.encode_bounds.is_none()
+            && self.attributes.bounds.is_none()
+            && let Some(varint_max_expr) =
+                varint_max_size_const_expr(self.fields.as_ref(), crate_name)?
+        {
+            impl_gen
+                .generate_const("__VARINT_MAX_SIZE", "core::option::Option<usize>")
+                .with_value(|b| {
+                    b.push_parsed(&varint_max_expr)?;
+                    Ok(())
+                })?;
+        }
+
         impl_gen
             .generate_fn("encode")
             .with_inline_always()
@@ -327,6 +396,26 @@ impl DeriveStruct {
                         fn_body.group(Delimiter::Parenthesis, |args| {
                             args.push_parsed(format!(
                                 "encoder, <Self as {0}::Encode>::__FIXED_SIZE_BINCODE_FIXED, <Self as {0}::Encode>::__FIXED_SIZE_BINCODE_VARINT, |encoder|",
+                                crate_name
+                            ))?;
+                            args.group(Delimiter::Brace, |closure_body| {
+                                push_encode_fields(fields, crate_name, closure_body)?;
+                                closure_body.push_parsed("core::result::Result::Ok(())")?;
+                                Ok(())
+                            })?;
+                            Ok(())
+                        })?;
+                        fn_body.group(Delimiter::Brace, |ret_body| {
+                            ret_body.push_parsed("return __res;")?;
+                            Ok(())
+                        })?;
+                        fn_body.push_parsed(format!(
+                            "if let core::option::Option::Some(__res) = {0}::enc::try_encode_varint_bounded",
+                            crate_name
+                        ))?;
+                        fn_body.group(Delimiter::Parenthesis, |args| {
+                            args.push_parsed(format!(
+                                "encoder, <Self as {0}::Encode>::__VARINT_MAX_SIZE, |encoder|",
                                 crate_name
                             ))?;
                             args.group(Delimiter::Brace, |closure_body| {

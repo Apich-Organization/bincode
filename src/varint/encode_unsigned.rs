@@ -11,6 +11,39 @@ use crate::enc::write::Writer;
 use crate::error::EncodeError;
 
 #[inline(always)]
+const fn to_endian_u16(
+    endian: Endianness,
+    val: u16,
+) -> u16 {
+    match endian {
+        | Endianness::Big => val.to_be(),
+        | Endianness::Little => val.to_le(),
+    }
+}
+
+#[inline(always)]
+const fn to_endian_u32(
+    endian: Endianness,
+    val: u32,
+) -> u32 {
+    match endian {
+        | Endianness::Big => val.to_be(),
+        | Endianness::Little => val.to_le(),
+    }
+}
+
+#[inline(always)]
+const fn to_endian_u64(
+    endian: Endianness,
+    val: u64,
+) -> u64 {
+    match endian {
+        | Endianness::Big => val.to_be(),
+        | Endianness::Little => val.to_le(),
+    }
+}
+
+#[inline(always)]
 pub fn varint_encode_u16<W: Writer>(
     writer: &mut W,
     endian: Endianness,
@@ -19,28 +52,8 @@ pub fn varint_encode_u16<W: Writer>(
     if crate::utils::is_likely!(val <= SINGLE_BYTE_MAX as _) {
         writer.write_u8(val as u8)
     } else {
-        varint_encode_u16_cold(writer, endian, val)
+        writer.write_tag_u16(U16_BYTE, to_endian_u16(endian, val))
     }
-}
-
-#[inline(never)]
-#[cold]
-fn varint_encode_u16_cold<W: Writer>(
-    writer: &mut W,
-    endian: Endianness,
-    val: u16,
-) -> Result<(), EncodeError> {
-    let mut buf = [0u8; 3];
-    buf[0] = U16_BYTE;
-    unsafe {
-        let ptr = buf.as_mut_ptr().add(1).cast::<u16>();
-        let val = match endian {
-            | Endianness::Big => val.to_be(),
-            | Endianness::Little => val.to_le(),
-        };
-        core::ptr::write_unaligned(ptr, val);
-    }
-    writer.write(&buf)
 }
 
 #[inline(always)]
@@ -51,42 +64,10 @@ pub fn varint_encode_u32<W: Writer>(
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= SINGLE_BYTE_MAX as _) {
         writer.write_u8(val as u8)
+    } else if crate::utils::is_likely!(val <= u16::MAX as _) {
+        writer.write_tag_u16(U16_BYTE, to_endian_u16(endian, val as u16))
     } else {
-        varint_encode_u32_cold(writer, endian, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn varint_encode_u32_cold<W: Writer>(
-    writer: &mut W,
-    endian: Endianness,
-    val: u32,
-) -> Result<(), EncodeError> {
-    if crate::utils::is_likely!(val <= u16::MAX as _) {
-        let mut buf = [0u8; 3];
-        buf[0] = U16_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u16>();
-            let val = match endian {
-                | Endianness::Big => (val as u16).to_be(),
-                | Endianness::Little => (val as u16).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
-    } else {
-        let mut buf = [0u8; 5];
-        buf[0] = U32_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u32>();
-            let val = match endian {
-                | Endianness::Big => val.to_be(),
-                | Endianness::Little => val.to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u32(U32_BYTE, to_endian_u32(endian, val))
     }
 }
 
@@ -98,54 +79,12 @@ pub fn varint_encode_u64<W: Writer>(
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= SINGLE_BYTE_MAX as _) {
         writer.write_u8(val as u8)
-    } else {
-        varint_encode_u64_cold(writer, endian, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn varint_encode_u64_cold<W: Writer>(
-    writer: &mut W,
-    endian: Endianness,
-    val: u64,
-) -> Result<(), EncodeError> {
-    if crate::utils::is_likely!(val <= u16::MAX as _) {
-        let mut buf = [0u8; 3];
-        buf[0] = U16_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u16>();
-            let val = match endian {
-                | Endianness::Big => (val as u16).to_be(),
-                | Endianness::Little => (val as u16).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+    } else if crate::utils::is_likely!(val <= u16::MAX as _) {
+        writer.write_tag_u16(U16_BYTE, to_endian_u16(endian, val as u16))
     } else if crate::utils::is_likely!(val <= u32::MAX as _) {
-        let mut buf = [0u8; 5];
-        buf[0] = U32_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u32>();
-            let val = match endian {
-                | Endianness::Big => (val as u32).to_be(),
-                | Endianness::Little => (val as u32).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u32(U32_BYTE, to_endian_u32(endian, val as u32))
     } else {
-        let mut buf = [0u8; 9];
-        buf[0] = U64_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u64>();
-            let val = match endian {
-                | Endianness::Big => val.to_be(),
-                | Endianness::Little => val.to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u64(U64_BYTE, to_endian_u64(endian, val))
     }
 }
 
@@ -170,41 +109,11 @@ fn varint_encode_u128_cold<W: Writer>(
     val: u128,
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= u16::MAX as _) {
-        let mut buf = [0u8; 3];
-        buf[0] = U16_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u16>();
-            let val = match endian {
-                | Endianness::Big => (val as u16).to_be(),
-                | Endianness::Little => (val as u16).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u16(U16_BYTE, to_endian_u16(endian, val as u16))
     } else if crate::utils::is_likely!(val <= u32::MAX as _) {
-        let mut buf = [0u8; 5];
-        buf[0] = U32_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u32>();
-            let val = match endian {
-                | Endianness::Big => (val as u32).to_be(),
-                | Endianness::Little => (val as u32).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u32(U32_BYTE, to_endian_u32(endian, val as u32))
     } else if crate::utils::is_likely!(val <= u64::MAX as _) {
-        let mut buf = [0u8; 9];
-        buf[0] = U64_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u64>();
-            let val = match endian {
-                | Endianness::Big => (val as u64).to_be(),
-                | Endianness::Little => (val as u64).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u64(U64_BYTE, to_endian_u64(endian, val as u64))
     } else {
         let mut buf = [0u8; 17];
         buf[0] = U128_BYTE;
@@ -228,44 +137,12 @@ pub fn varint_encode_usize<W: Writer>(
 ) -> Result<(), EncodeError> {
     if crate::utils::is_likely!(val <= SINGLE_BYTE_MAX as _) {
         writer.write_u8(val as u8)
-    } else {
-        varint_encode_usize_cold(writer, endian, val)
-    }
-}
-
-#[inline(never)]
-#[cold]
-fn varint_encode_usize_cold<W: Writer>(
-    writer: &mut W,
-    endian: Endianness,
-    val: usize,
-) -> Result<(), EncodeError> {
-    if crate::utils::is_likely!(val <= u16::MAX as _) {
-        let mut buf = [0u8; 3];
-        buf[0] = U16_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u16>();
-            let val = match endian {
-                | Endianness::Big => (val as u16).to_be(),
-                | Endianness::Little => (val as u16).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+    } else if crate::utils::is_likely!(val <= u16::MAX as _) {
+        writer.write_tag_u16(U16_BYTE, to_endian_u16(endian, val as u16))
     } else if crate::utils::is_likely!(val <= u32::MAX as _) {
-        let mut buf = [0u8; 5];
-        buf[0] = U32_BYTE;
-        unsafe {
-            let ptr = buf.as_mut_ptr().add(1).cast::<u32>();
-            let val = match endian {
-                | Endianness::Big => (val as u32).to_be(),
-                | Endianness::Little => (val as u32).to_le(),
-            };
-            core::ptr::write_unaligned(ptr, val);
-        }
-        writer.write(&buf)
+        writer.write_tag_u32(U32_BYTE, to_endian_u32(endian, val as u32))
     } else {
-        varint_encode_u64_cold(writer, endian, val as u64)
+        writer.write_tag_u64(U64_BYTE, to_endian_u64(endian, val as u64))
     }
 }
 

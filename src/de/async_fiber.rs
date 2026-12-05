@@ -497,19 +497,17 @@ unsafe extern "C" fn switch_context(
 
 // aarch64 context switch — AAPCS64 (Linux, macOS, FreeBSD)
 // Arguments: x0 = save, x1 = restore
-#[cfg(all(
-    feature = "async-fiber",
-    target_arch = "aarch64",
-    unix,
-    target_os = "macos"
-))]
+// Uses ARMv8 hint-space encodings for BTI (`hint #34` = `bti c`) and PAC
+// (`hint #8` = `pacia1716`, `hint #12` = `autia1716`), which act as architectural
+// NOPs on pre-ARMv8.3/v8.5 CPUs and assemble without special target features.
+#[cfg(all(feature = "async-fiber", target_arch = "aarch64", unix))]
 #[unsafe(naked)]
 unsafe extern "C" fn switch_context(
     save: *mut Registers,
     restore: *const Registers,
 ) {
     naked_asm!(
-        "bti c",
+        "hint #34",
         "prfm pstl1keep, [x0]",
         "prfm pldl1keep, [x1]",
         "prfm pldl1keep, [x1, 64]",
@@ -522,9 +520,11 @@ unsafe extern "C" fn switch_context(
         "stp x23, x24, [x0, 32]",
         "stp x25, x26, [x0, 48]",
         "stp x27, x28, [x0, 64]",
-        "stp x29, x30, [x0, 80]",
-        "mov x9, sp",
-        "str x9, [x0, 96]",
+        "mov x17, x30",
+        "mov x16, sp",
+        "hint #8",
+        "stp x29, x17, [x0, 80]",
+        "str x16, [x0, 96]",
         "stp d8,  d9,  [x0, 128]",
         "stp d10, d11, [x0, 144]",
         "stp d12, d13, [x0, 160]",
@@ -538,58 +538,11 @@ unsafe extern "C" fn switch_context(
         "ldp x23, x24, [x1, 32]",
         "ldp x25, x26, [x1, 48]",
         "ldp x27, x28, [x1, 64]",
-        "ldp x29, x30, [x1, 80]",
-        "ldr x9, [x1, 96]",
-        "mov sp, x9",
-        "ret"
-    );
-}
-
-// aarch64 context switch — AAPCS64 (Linux, macOS, FreeBSD)
-// Arguments: x0 = save, x1 = restore
-#[cfg(all(
-    feature = "async-fiber",
-    target_arch = "aarch64",
-    unix,
-    not(target_os = "macos")
-))]
-#[unsafe(naked)]
-unsafe extern "C" fn switch_context(
-    save: *mut Registers,
-    restore: *const Registers,
-) {
-    naked_asm!(
-        "prfm pstl1keep, [x0]",
-        "prfm pldl1keep, [x1]",
-        "prfm pldl1keep, [x1, 64]",
-        "prfm pldl1keep, [x1, 128]",
-        "ldr x9, [x1, 96]",
-        "prfm pldl1keep, [x9]",
-        "prfm pldl1keep, [x9, 64]",
-        "stp x19, x20, [x0, 0]",
-        "stp x21, x22, [x0, 16]",
-        "stp x23, x24, [x0, 32]",
-        "stp x25, x26, [x0, 48]",
-        "stp x27, x28, [x0, 64]",
-        "stp x29, x30, [x0, 80]",
-        "mov x9, sp",
-        "str x9, [x0, 96]",
-        "stp d8,  d9,  [x0, 128]",
-        "stp d10, d11, [x0, 144]",
-        "stp d12, d13, [x0, 160]",
-        "stp d14, d15, [x0, 176]",
-        "ldp x19, x20, [x1, 0]",
-        "ldp x21, x22, [x1, 16]",
-        "ldp x23, x24, [x1, 32]",
-        "ldp x25, x26, [x1, 48]",
-        "ldp x27, x28, [x1, 64]",
-        "ldp x29, x30, [x1, 80]",
-        "ldr x9, [x1, 96]",
-        "mov sp, x9",
-        "ldp d8,  d9,  [x1, 128]",
-        "ldp d10, d11, [x1, 144]",
-        "ldp d12, d13, [x1, 160]",
-        "ldp d14, d15, [x1, 176]",
+        "ldp x29, x17, [x1, 80]",
+        "ldr x16, [x1, 96]",
+        "hint #12",
+        "mov x30, x17",
+        "mov sp, x16",
         "ret"
     );
 }
@@ -607,7 +560,7 @@ unsafe extern "C" fn switch_context(
     restore: *const Registers,
 ) {
     naked_asm!(
-        "bti c",
+        "hint #34",
         "prfm pstl1keep, [x0]",
         "prfm pldl1keep, [x1]",
         "prfm pldl1keep, [x1, 64]",
@@ -620,9 +573,11 @@ unsafe extern "C" fn switch_context(
         "stp x23, x24, [x0, 32]",
         "stp x25, x26, [x0, 48]",
         "stp x27, x28, [x0, 64]",
-        "stp x29, x30, [x0, 80]",
-        "mov x9, sp",
-        "str x9, [x0, 96]",
+        "mov x17, x30",
+        "mov x16, sp",
+        "hint #8",
+        "stp x29, x17, [x0, 80]",
+        "str x16, [x0, 96]",
         "ldr x9, [x18, #0x08]",
         "str x9, [x0, #104]",
         "ldr x9, [x18, #0x10]",
@@ -648,9 +603,11 @@ unsafe extern "C" fn switch_context(
         "ldp x23, x24, [x1, 32]",
         "ldp x25, x26, [x1, 48]",
         "ldp x27, x28, [x1, 64]",
-        "ldp x29, x30, [x1, 80]",
-        "ldr x9, [x1, 96]",
-        "mov sp, x9",
+        "ldp x29, x17, [x1, 80]",
+        "ldr x16, [x1, 96]",
+        "hint #12",
+        "mov x30, x17",
+        "mov sp, x16",
         "ret"
     );
 }
@@ -660,7 +617,7 @@ unsafe extern "C" fn switch_context(
     feature = "async-fiber",
     target_arch = "riscv64",
     unix,
-    not(feature = "hw-acceleration")
+    not(target_feature = "zicbop")
 ))]
 #[unsafe(naked)]
 unsafe extern "C" fn switch_context(
@@ -729,7 +686,7 @@ unsafe extern "C" fn switch_context(
     feature = "async-fiber",
     target_arch = "riscv64",
     unix,
-    feature = "hw-acceleration"
+    target_feature = "zicbop"
 ))]
 #[unsafe(naked)]
 unsafe extern "C" fn switch_context(
@@ -1068,16 +1025,31 @@ where
                 ctx.regs.gprs[13] = 0xFFFF_FFFF_FFFF_FFFF_u64; // ExceptionList terminator
                 ctx.regs.gprs[14] = 0x1F80;
             }
+            #[cfg(all(target_arch = "aarch64", any(unix, windows)))]
+            let initial_lr = {
+                let mut lr = fiber_trampoline as u64;
+                // SAFETY: `hint #8` (`pacia1716`) signs `x17` using `x16` (`sp`) on PAC-enabled
+                // CPUs and is an architectural NOP on pre-ARMv8.3 CPUs.
+                unsafe {
+                    core::arch::asm!(
+                        "hint #8",
+                        inout("x17") lr,
+                        in("x16") sp,
+                        options(nomem, nostack, preserves_flags),
+                    );
+                }
+                lr
+            };
             #[cfg(all(target_arch = "aarch64", unix))]
             {
                 ctx.regs.gprs[10] = 0; // x29 (frame pointer) = NULL
-                ctx.regs.gprs[11] = fiber_trampoline as u64; // x30 (LR)
+                ctx.regs.gprs[11] = initial_lr; // x30 (LR)
                 ctx.regs.gprs[12] = sp; // SP
             }
             #[cfg(all(target_arch = "aarch64", windows))]
             {
                 ctx.regs.gprs[10] = 0; // x29 (frame pointer) = NULL
-                ctx.regs.gprs[11] = fiber_trampoline as u64; // x30 (LR)
+                ctx.regs.gprs[11] = initial_lr; // x30 (LR)
                 ctx.regs.gprs[12] = sp; // SP
                 ctx.regs.gprs[13] = ctx.stack.top(); // TEB StackBase
                 ctx.regs.gprs[14] = ctx.stack.bottom(); // TEB StackLimit

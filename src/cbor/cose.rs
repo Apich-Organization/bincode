@@ -74,6 +74,8 @@ impl HeaderLabel {
     }
 }
 
+// COSE types (`HeaderLabel`, `HeaderMap`, `CoseSign1`, etc.) contain variable-length strings, maps,
+// and byte payloads, so static Bincode fixed/varint-max wire sizes cannot be determined at compile time.
 impl Encode for HeaderLabel {
     #[inline]
     fn encode<E: Encoder>(

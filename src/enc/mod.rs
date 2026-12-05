@@ -70,6 +70,20 @@ pub trait Encode {
     #[doc(hidden)]
     const __IS_POD_NATIVE_VARINT: bool = false;
 
+    /// Largest number of bytes a single `Self` value can encode to as a varint in Bincode format.
+    #[doc(hidden)]
+    const __VARINT_MAX_SIZE: Option<usize> = None;
+
+    /// Exact total wire size of `slice` when every element is encoded as a varint in Bincode format.
+    #[doc(hidden)]
+    fn __varint_slice_len(slice: &[Self]) -> Option<usize>
+    where
+        Self: Sized,
+    {
+        let _ = slice;
+        None
+    }
+
     /// Encode a given type.
     ///
     /// # Errors
@@ -577,8 +591,7 @@ pub trait Encoder: Sealed + crate::error_path::BincodeErrorPathCovered<1> {
         use crate::config::Format;
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
             | Format::Bincode | Format::BincodeDeterministic => {
-                self.encode_slice_len(val.len())?;
-                self.writer().write(val.as_bytes())
+                encode_bincode_bytes(self, val.as_bytes())
             },
             | Format::Cbor | Format::CborDeterministic => {
                 cbor::encode_str::<_, Self::C>(self.writer(), val)
@@ -649,10 +662,7 @@ pub trait Encoder: Sealed + crate::error_path::BincodeErrorPathCovered<1> {
     ) -> Result<(), EncodeError> {
         use crate::config::Format;
         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
-            | Format::Bincode | Format::BincodeDeterministic => {
-                self.encode_slice_len(val.len())?;
-                self.writer().write(val)
-            },
+            | Format::Bincode | Format::BincodeDeterministic => encode_bincode_bytes(self, val),
             | Format::Cbor | Format::CborDeterministic => {
                 cbor::encode_byte_slice::<_, Self::C>(self.writer(), val)
             },
@@ -917,6 +927,109 @@ where
     }
 }
 
+/// Single-bounds-check helper for encoding `&str` / `&[u8]` in bincode format.
+#[inline(always)]
+#[allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::too_many_lines
+)]
+fn encode_bincode_bytes<E: Encoder + ?Sized>(
+    encoder: &mut E,
+    bytes: &[u8],
+) -> Result<(), EncodeError> {
+    use crate::config::Endianness;
+    use crate::config::IntEncoding;
+
+    let len = bytes.len();
+    match <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING {
+        | IntEncoding::Fixed => {
+            if len == 0 {
+                return encoder.writer().write_u64(0);
+            }
+            if let Some(total) = len.checked_add(8) {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    let len_u64 = len as u64;
+                    let raw = match <E::C as crate::config::InternalEndianConfig>::ENDIAN {
+                        | Endianness::Little => len_u64.to_le(),
+                        | Endianness::Big => len_u64.to_be(),
+                    };
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `8 + len` bytes.
+                    unsafe {
+                        core::ptr::write_unaligned(ptr.cast::<u64>(), raw);
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(8), len);
+                        encoder.writer().advance_unchecked(total);
+                    }
+                    return Ok(());
+                }
+            }
+        },
+        | IntEncoding::Variable => {
+            if len == 0 {
+                return encoder.writer().write_u8(0);
+            }
+            let hdr = if crate::utils::is_likely!(len <= 250) {
+                1usize
+            } else if u16::try_from(len).is_ok() {
+                3usize
+            } else if u32::try_from(len).is_ok() {
+                5usize
+            } else {
+                9usize
+            };
+            if let Some(total) = len.checked_add(hdr) {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    let endian = <E::C as crate::config::InternalEndianConfig>::ENDIAN;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded for `hdr + len` bytes.
+                    unsafe {
+                        match hdr {
+                            | 1 => *ptr = len as u8,
+                            | 3 => {
+                                *ptr = 251;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u16).to_le(),
+                                    | Endianness::Big => (len as u16).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u16>(), v);
+                            },
+                            | 5 => {
+                                *ptr = 252;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u32).to_le(),
+                                    | Endianness::Big => (len as u32).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u32>(), v);
+                            },
+                            | _ => {
+                                *ptr = 253;
+                                let v = match endian {
+                                    | Endianness::Little => (len as u64).to_le(),
+                                    | Endianness::Big => (len as u64).to_be(),
+                                };
+                                core::ptr::write_unaligned(ptr.add(1).cast::<u64>(), v);
+                            },
+                        }
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.add(hdr), len);
+                        encoder.writer().advance_unchecked(total);
+                    }
+                    return Ok(());
+                }
+            }
+        },
+    }
+    encoder.encode_slice_len(len)?;
+    encoder.writer().write(bytes)
+}
+
 /// Fast-path helper for derived `Encode` on POD structs (zero padding, native endian, no invalid bit patterns).
 #[doc(hidden)]
 #[inline(always)]
@@ -981,21 +1094,129 @@ where
     None
 }
 
-/// Encode the variant of the given option. Will not encode the option itself.
-///
-/// # Errors
-///
-/// Returns `EncodeError` if the encoding fails.
-#[inline(always)]
-pub(crate) fn encode_option_variant<E: Encoder, T>(
+/// Minimum slice length for which chunked varint encoding pays for itself.
+pub(crate) const VARINT_BATCH_MIN_LEN: usize = 64;
+
+/// Encodes `slice` in chunks straight into the destination's spare capacity when elements have
+/// a bounded varint wire size [`Encode::__VARINT_MAX_SIZE`].
+#[inline(never)]
+#[allow(unsafe_code)]
+pub(crate) fn encode_varint_slice_chunked<T: Encode, E: Encoder>(
+    slice: &[T],
     encoder: &mut E,
-    value: Option<&T>,
 ) -> Result<(), EncodeError> {
-    E::assert_covered();
-    match value {
-        | None => 0u8.encode(encoder),
-        | Some(_) => 1u8.encode(encoder),
+    const CHUNK_TARGET_BYTES: usize = 4608;
+    const MAX_CHUNK_ELEM_SIZE: usize = 256;
+
+    let Some(max_elem) =
+        <T as Encode>::__VARINT_MAX_SIZE.filter(|&m| m > 0 && m <= MAX_CHUNK_ELEM_SIZE)
+    else {
+        for item in slice {
+            item.encode(encoder)?;
+        }
+        return Ok(());
+    };
+
+    let chunk_elems = (CHUNK_TARGET_BYTES / max_elem).clamp(16, 512);
+
+    #[cfg(debug_assertions)]
+    let mut written = 0usize;
+
+    let mut rest = slice;
+    while !rest.is_empty() {
+        let take = chunk_elems.min(rest.len());
+        let Some((chunk, tail)) = rest.split_at_checked(take) else {
+            break;
+        };
+        let Some(reserve_bytes) = take.checked_mul(max_elem) else {
+            break;
+        };
+        let Some(Ok(ptr)) = encoder.writer().as_mut_slice_for_unchecked(reserve_bytes) else {
+            break;
+        };
+
+        // SAFETY: `reserve_bytes = take * max_elem` bytes were reserved and `max_elem` bounds every element.
+        let mut chunked = EncoderImpl::new(
+            unsafe { write::UncheckedSliceWriter::new(ptr) },
+            *encoder.config(),
+        );
+        for item in chunk {
+            item.encode(&mut chunked)?;
+        }
+        // SAFETY: `chunked.writer().ptr` stays within `[ptr, ptr + reserve_bytes]`.
+        let used = unsafe { chunked.writer().ptr.offset_from_unsigned(ptr) };
+        // SAFETY: `used` bytes at `ptr` were initialized.
+        unsafe { encoder.writer().advance_unchecked(used) };
+
+        #[cfg(debug_assertions)]
+        {
+            written = written.saturating_add(used);
+        }
+        rest = tail;
     }
+
+    #[cfg(debug_assertions)]
+    if rest.is_empty()
+        && let Some(expected) = <T as Encode>::__varint_slice_len(slice)
+    {
+        debug_assert_eq!(
+            expected, written,
+            "chunked varint encoding produced {written} bytes"
+        );
+    }
+
+    for item in rest {
+        item.encode(encoder)?;
+    }
+    Ok(())
+}
+
+/// Fast-path helper for derived `Encode` on structs with a bounded varint wire size.
+#[doc(hidden)]
+#[inline(always)]
+#[allow(unsafe_code)]
+pub fn try_encode_varint_bounded<E: Encoder, F>(
+    encoder: &mut E,
+    max_size: Option<usize>,
+    f: F,
+) -> Option<Result<(), EncodeError>>
+where
+    F: FnOnce(&mut EncoderImpl<write::UncheckedSliceWriter, E::C>) -> Result<(), EncodeError>,
+{
+    if !<E::W as write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+        || !matches!(
+            <E::C as crate::config::InternalFormatConfig>::FORMAT,
+            crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
+        )
+        || !matches!(
+            <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+            crate::config::IntEncoding::Variable
+        )
+    {
+        return None;
+    }
+    let max_sz = max_size?;
+    if max_sz <= 1 || max_sz > 4096 {
+        return None;
+    }
+    let res = encoder.writer().as_mut_slice_for_unchecked(max_sz)?;
+    let ptr = match res {
+        | Ok(p) => p,
+        | Err(e) => return Some(Err(e)),
+    };
+    // SAFETY: `as_mut_slice_for_unchecked(max_sz)` succeeded and `max_sz` bounds the encoded bytes.
+    let mut unchecked_enc = EncoderImpl::new(
+        unsafe { write::UncheckedSliceWriter::new(ptr) },
+        *encoder.config(),
+    );
+    if let Err(e) = f(&mut unchecked_enc) {
+        return Some(Err(e));
+    }
+    // SAFETY: `unchecked_enc.writer().ptr` stays within `[ptr, ptr + max_sz]`.
+    let used = unsafe { unchecked_enc.writer().ptr.offset_from_unsigned(ptr) };
+    // SAFETY: `used` bytes at `ptr` were initialized.
+    unsafe { encoder.writer().advance_unchecked(used) };
+    Some(Ok(()))
 }
 
 /// Encodes the length of any slice, container, etc into the given encoder
