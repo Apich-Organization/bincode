@@ -444,6 +444,41 @@ where
             );
         } else {
             encoder.encode_map_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(key_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    K::__FIXED_SIZE_BINCODE_FIXED,
+                    K::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(val_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    V::__FIXED_SIZE_BINCODE_FIXED,
+                    V::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(pair_sz) = key_sz.checked_add(val_sz)
+                && let Some(total) = self.len().checked_mul(pair_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each entry
+                    // writes exactly `pair_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for (key, val) in self {
+                        key.encode(&mut unchecked_enc)?;
+                        val.encode(&mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for (key, val) in self {
                 key.encode(encoder)?;
                 val.encode(encoder)?;
@@ -571,6 +606,35 @@ where
             );
         } else {
             encoder.encode_slice_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(elem_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    T::__FIXED_SIZE_BINCODE_FIXED,
+                    T::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(total) = self.len().checked_mul(elem_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each item
+                    // writes exactly `elem_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for item in self {
+                        item.encode(&mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for item in self {
                 item.encode(encoder)?;
             }

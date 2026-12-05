@@ -1219,23 +1219,6 @@ where
     Some(Ok(()))
 }
 
-/// Encode the variant of the given option. Will not encode the option itself.
-///
-/// # Errors
-///
-/// Returns `EncodeError` if the encoding fails.
-#[inline(always)]
-pub(crate) fn encode_option_variant<E: Encoder, T>(
-    encoder: &mut E,
-    value: Option<&T>,
-) -> Result<(), EncodeError> {
-    E::assert_covered();
-    match value {
-        | None => 0u8.encode(encoder),
-        | Some(_) => 1u8.encode(encoder),
-    }
-}
-
 /// Encodes the length of any slice, container, etc into the given encoder
 ///
 /// # Errors

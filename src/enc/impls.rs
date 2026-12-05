@@ -838,11 +838,32 @@ where
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        super::encode_option_variant(encoder, self.as_ref())?;
-        if let Some(val) = self {
-            val.encode(encoder)?;
+        match self {
+            | None => 0u8.encode(encoder),
+            | Some(val) => {
+                if let Some(res) = super::try_encode_fixed(
+                    encoder,
+                    crate::utils::add_fixed_size(Some(1), T::__FIXED_SIZE_BINCODE_FIXED),
+                    crate::utils::add_fixed_size(Some(1), T::__FIXED_SIZE_BINCODE_VARINT),
+                    |encoder| {
+                        1u8.encode(encoder)?;
+                        val.encode(encoder)
+                    },
+                ) {
+                    return res;
+                }
+                if let Some(res) =
+                    super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                        1u8.encode(encoder)?;
+                        val.encode(encoder)
+                    })
+                {
+                    return res;
+                }
+                1u8.encode(encoder)?;
+                val.encode(encoder)
+            },
         }
-        Ok(())
     }
 }
 
@@ -880,6 +901,10 @@ impl<T> Encode for Cell<T>
 where
     T: Encode + Copy,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -910,11 +935,33 @@ where
 }
 
 impl Encode for Duration {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = Some(12);
+    const __VARINT_MAX_SIZE: Option<usize> = Some(14);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
+        if let Some(res) = super::try_encode_fixed(
+            encoder,
+            Self::__FIXED_SIZE_BINCODE_FIXED,
+            Self::__FIXED_SIZE_BINCODE_VARINT,
+            |encoder| {
+                self.as_secs().encode(encoder)?;
+                self.subsec_nanos().encode(encoder)
+            },
+        ) {
+            return res;
+        }
+        if let Some(res) =
+            super::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                self.as_secs().encode(encoder)?;
+                self.subsec_nanos().encode(encoder)
+            })
+        {
+            return res;
+        }
         self.as_secs().encode(encoder)?;
         self.subsec_nanos().encode(encoder)?;
         Ok(())
@@ -925,6 +972,12 @@ impl<T> Encode for Range<T>
 where
     T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::mul_fixed_size(T::__VARINT_MAX_SIZE, 2);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -940,6 +993,12 @@ impl<T> Encode for RangeInclusive<T>
 where
     T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_FIXED, 2);
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        crate::utils::mul_fixed_size(T::__FIXED_SIZE_BINCODE_VARINT, 2);
+    const __VARINT_MAX_SIZE: Option<usize> = crate::utils::mul_fixed_size(T::__VARINT_MAX_SIZE, 2);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -955,6 +1014,9 @@ impl<T> Encode for Bound<T>
 where
     T: Encode,
 {
+    const __VARINT_MAX_SIZE: Option<usize> =
+        crate::utils::add_fixed_size(Some(1), T::__VARINT_MAX_SIZE);
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
@@ -981,6 +1043,10 @@ impl<T> Encode for &T
 where
     T: Encode + ?Sized,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
