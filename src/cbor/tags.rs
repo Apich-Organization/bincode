@@ -93,7 +93,12 @@ impl<T> CborTag<T> {
 }
 
 impl<T: Encode> Encode for CborTag<T> {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(8), T::__FIXED_SIZE_BINCODE_FIXED);
+    const __VARINT_MAX_SIZE: Option<usize> =
+        crate::utils::add_fixed_size(Some(9), T::__VARINT_MAX_SIZE);
+
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -101,6 +106,25 @@ impl<T: Encode> Encode for CborTag<T> {
         if is_cbor_format::<E::C>() {
             crate::enc::cbor::encode_header(encoder.writer(), 6, self.tag)?;
         } else {
+            if let Some(res) = crate::enc::try_encode_fixed(
+                encoder,
+                Self::__FIXED_SIZE_BINCODE_FIXED,
+                None,
+                |encoder| {
+                    self.tag.encode(encoder)?;
+                    self.value.encode(encoder)
+                },
+            ) {
+                return res;
+            }
+            if let Some(res) =
+                crate::enc::try_encode_varint_bounded(encoder, Self::__VARINT_MAX_SIZE, |encoder| {
+                    self.tag.encode(encoder)?;
+                    self.value.encode(encoder)
+                })
+            {
+                return res;
+            }
             self.tag.encode(encoder)?;
         }
         self.value.encode(encoder)
@@ -108,7 +132,10 @@ impl<T: Encode> Encode for CborTag<T> {
 }
 
 impl<Context, T: Decode<Context>> Decode<Context> for CborTag<T> {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(8), T::__FIXED_SIZE_BINCODE_FIXED);
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let tag = if is_cbor_format::<D::C>() {
             decoder.claim_bytes_read(9)?;
@@ -119,6 +146,18 @@ impl<Context, T: Decode<Context>> Decode<Context> for CborTag<T> {
             }
             val
         } else {
+            if let Some(res) = crate::de::try_decode_fixed(
+                decoder,
+                <Self as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED,
+                None,
+                |decoder| {
+                    let tag = u64::decode(decoder)?;
+                    let value = T::decode(decoder)?;
+                    Ok(Self { tag, value })
+                },
+            ) {
+                return res;
+            }
             u64::decode(decoder)?
         };
         let value = T::decode(decoder)?;
@@ -127,7 +166,10 @@ impl<Context, T: Decode<Context>> Decode<Context> for CborTag<T> {
 }
 
 impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for CborTag<T> {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        crate::utils::add_fixed_size(Some(8), T::__FIXED_SIZE_BINCODE_FIXED);
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -140,6 +182,18 @@ impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for
             }
             val
         } else {
+            if let Some(res) = crate::de::try_borrow_decode_fixed(
+                decoder,
+                <Self as BorrowDecode<'de, Context>>::__FIXED_SIZE_BINCODE_FIXED,
+                None,
+                |decoder| {
+                    let tag = u64::decode(decoder)?;
+                    let value = T::borrow_decode(decoder)?;
+                    Ok(Self { tag, value })
+                },
+            ) {
+                return res;
+            }
             u64::decode(decoder)?
         };
         let value = T::borrow_decode(decoder)?;
@@ -159,7 +213,11 @@ impl<'a, T: arbitrary::Arbitrary<'a>> arbitrary::Arbitrary<'a> for SelfDescribed
 }
 
 impl<T: Encode> Encode for SelfDescribedCbor<T> {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = T::__VARINT_MAX_SIZE;
+
+    #[inline(always)]
     fn encode<E: Encoder>(
         &self,
         encoder: &mut E,
@@ -172,7 +230,10 @@ impl<T: Encode> Encode for SelfDescribedCbor<T> {
 }
 
 impl<Context, T: Decode<Context>> Decode<Context> for SelfDescribedCbor<T> {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
+    #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         if is_cbor_format::<D::C>() {
             decoder.claim_bytes_read(3)?;
@@ -189,7 +250,10 @@ impl<Context, T: Decode<Context>> Decode<Context> for SelfDescribedCbor<T> {
 impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context>
     for SelfDescribedCbor<T>
 {
-    #[inline]
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = T::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = T::__FIXED_SIZE_BINCODE_VARINT;
+
+    #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(
         decoder: &mut D
     ) -> Result<Self, DecodeError> {
@@ -217,6 +281,7 @@ impl<'a> arbitrary::Arbitrary<'a> for EmbeddedCbor {
     }
 }
 
+// Dynamically sized byte payload (`Vec<u8>`); wire size is unbounded and encoding delegates to `encode_byte_slice`.
 #[cfg(feature = "alloc")]
 impl Encode for EmbeddedCbor {
     #[inline]

@@ -7,6 +7,8 @@ use crate::error::EncodeError;
 
 #[cfg(feature = "alloc")]
 impl Writer for crate::alloc::vec::Vec<u8> {
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -101,7 +103,7 @@ impl Writer for crate::alloc::vec::Vec<u8> {
     }
 
     #[inline(always)]
-    fn write_tag_u16_be(
+    fn write_tag_u16(
         &mut self,
         tag: u8,
         val: u16,
@@ -111,14 +113,14 @@ impl Writer for crate::alloc::vec::Vec<u8> {
             let len = self.len();
             let p = self.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val);
             self.set_len(len + 3);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u32_be(
+    fn write_tag_u32(
         &mut self,
         tag: u8,
         val: u32,
@@ -128,14 +130,14 @@ impl Writer for crate::alloc::vec::Vec<u8> {
             let len = self.len();
             let p = self.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val);
             self.set_len(len + 5);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u64_be(
+    fn write_tag_u64(
         &mut self,
         tag: u8,
         val: u64,
@@ -145,10 +147,37 @@ impl Writer for crate::alloc::vec::Vec<u8> {
             let len = self.len();
             let p = self.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val);
             self.set_len(len + 9);
         }
         Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u16_be(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u16(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32_be(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u32(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64_be(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u64(tag, val.to_be())
     }
 }
 
@@ -231,6 +260,15 @@ pub trait Writer {
         self.write(&value.to_ne_bytes())
     }
 
+    /// `true` when [`Writer::as_mut_slice_for_unchecked`] can hand out a contiguous region of
+    /// writable bytes for this writer.
+    #[doc(hidden)]
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = false;
+
+    /// `true` when this writer is [`SizeWriter`] (counts bytes without storing payload).
+    #[doc(hidden)]
+    const IS_SIZE_WRITER: bool = false;
+
     /// Returns a raw pointer to at least `len` contiguous writable bytes if supported by this writer.
     ///
     /// # Errors
@@ -270,6 +308,56 @@ pub trait Writer {
         false
     }
 
+    /// Writes a 1-byte tag followed by a raw `u16` (3 bytes total).
+    ///
+    /// # Errors
+    ///
+    /// Returns `EncodeError::UnexpectedEnd` if the writer does not have enough space.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn write_tag_u16(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        let bytes = val.to_ne_bytes();
+        self.write(&[tag, bytes[0], bytes[1]])
+    }
+
+    /// Writes a 1-byte tag followed by a raw `u32` (5 bytes total).
+    ///
+    /// # Errors
+    ///
+    /// Returns `EncodeError::UnexpectedEnd` if the writer does not have enough space.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn write_tag_u32(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        let bytes = val.to_ne_bytes();
+        self.write(&[tag, bytes[0], bytes[1], bytes[2], bytes[3]])
+    }
+
+    /// Writes a 1-byte tag followed by a raw `u64` (9 bytes total).
+    ///
+    /// # Errors
+    ///
+    /// Returns `EncodeError::UnexpectedEnd` if the writer does not have enough space.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn write_tag_u64(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        let bytes = val.to_ne_bytes();
+        self.write(&[
+            tag, bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ])
+    }
+
     /// Writes a 1-byte tag followed by a big-endian `u16` (3 bytes total).
     ///
     /// # Errors
@@ -282,8 +370,7 @@ pub trait Writer {
         tag: u8,
         val: u16,
     ) -> Result<(), EncodeError> {
-        let be = val.to_be_bytes();
-        self.write(&[tag, be[0], be[1]])
+        self.write_tag_u16(tag, val.to_be())
     }
 
     /// Writes a 1-byte tag followed by a big-endian `u32` (5 bytes total).
@@ -298,8 +385,7 @@ pub trait Writer {
         tag: u8,
         val: u32,
     ) -> Result<(), EncodeError> {
-        let be = val.to_be_bytes();
-        self.write(&[tag, be[0], be[1], be[2], be[3]])
+        self.write_tag_u32(tag, val.to_be())
     }
 
     /// Writes a 1-byte tag followed by a big-endian `u64` (9 bytes total).
@@ -314,8 +400,7 @@ pub trait Writer {
         tag: u8,
         val: u64,
     ) -> Result<(), EncodeError> {
-        let be = val.to_be_bytes();
-        self.write(&[tag, be[0], be[1], be[2], be[3], be[4], be[5], be[6], be[7]])
+        self.write_tag_u64(tag, val.to_be())
     }
 }
 
@@ -394,6 +479,33 @@ impl<T: Writer> Writer for &mut T {
     }
 
     #[inline(always)]
+    fn write_tag_u16(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        (**self).write_tag_u16(tag, val)
+    }
+
+    #[inline(always)]
+    fn write_tag_u32(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        (**self).write_tag_u32(tag, val)
+    }
+
+    #[inline(always)]
+    fn write_tag_u64(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        (**self).write_tag_u64(tag, val)
+    }
+
+    #[inline(always)]
     fn write_tag_u16_be(
         &mut self,
         tag: u8,
@@ -435,24 +547,59 @@ impl<T: Writer> Writer for &mut T {
 /// assert_eq!(destination[0..6], [1, 2, 3, 4, 5, 0]);
 /// ```
 pub struct SliceWriter<'storage> {
-    slice: &'storage mut [u8],
-    original_length: usize,
+    cur: *mut u8,
+    end: *mut u8,
+    start: *mut u8,
+    _marker: core::marker::PhantomData<&'storage mut [u8]>,
 }
+
+// SAFETY: `SliceWriter` holds exclusive access to `&'storage mut [u8]`.
+unsafe impl Send for SliceWriter<'_> {}
+// SAFETY: `SliceWriter` holds exclusive access to `&'storage mut [u8]`.
+unsafe impl Sync for SliceWriter<'_> {}
 
 impl<'storage> SliceWriter<'storage> {
     /// Create a new instance of `SliceWriter` with the given byte array.
+    #[inline(always)]
     pub const fn new(bytes: &'storage mut [u8]) -> Self {
-        let original = bytes.len();
+        let start = bytes.as_mut_ptr();
+        // SAFETY: `start.add(bytes.len())` is within or one past the end of `bytes`.
+        let end = unsafe { start.add(bytes.len()) };
         Self {
-            slice: bytes,
-            original_length: original,
+            cur: start,
+            end,
+            start,
+            _marker: core::marker::PhantomData,
         }
     }
 
+    /// Create a new `SliceWriter` over uninitialized `MaybeUninit<u8>` spare capacity.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    pub(crate) const fn from_uninit(bytes: &'storage mut [core::mem::MaybeUninit<u8>]) -> Self {
+        let start = bytes.as_mut_ptr().cast::<u8>();
+        // SAFETY: `start.add(bytes.len())` is within or one past the end of `bytes`.
+        let end = unsafe { start.add(bytes.len()) };
+        Self {
+            cur: start,
+            end,
+            start,
+            _marker: core::marker::PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    const fn remaining(&self) -> usize {
+        // SAFETY: `self.cur <= self.end` is maintained as a struct invariant within the same slice.
+        unsafe { self.end.offset_from_unsigned(self.cur) }
+    }
+
     /// Return the amount of bytes written so far.
+    #[inline(always)]
     #[must_use]
     pub const fn bytes_written(&self) -> usize {
-        self.original_length - self.slice.len()
+        // SAFETY: `self.start <= self.cur` is maintained as a struct invariant within the same slice.
+        unsafe { self.cur.offset_from_unsigned(self.start) }
     }
 }
 
@@ -462,17 +609,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         bytes: &[u8],
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(bytes.len() > self.slice.len()) {
+        if crate::utils::is_unlikely!(bytes.len() > self.remaining()) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `bytes.len() <= self.slice.len()` is checked above.
-        // `copy_nonoverlapping` is safe since the pointers won't overlap and bounds are exact.
-        // Advancing the pointer by `bytes.len()` is safe for the same reason.
+        // SAFETY: `bytes.len() <= self.remaining()` is checked above.
         unsafe {
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), self.slice.as_mut_ptr(), bytes.len());
-            let ptr = self.slice.as_mut_ptr().add(bytes.len());
-            let len = self.slice.len() - bytes.len();
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), self.cur, bytes.len());
+            self.cur = self.cur.add(bytes.len());
         }
 
         Ok(())
@@ -483,15 +626,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         value: u8,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.is_empty()) {
+        if crate::utils::is_unlikely!(self.cur >= self.end) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `!self.slice.is_empty()` is checked above.
+        // SAFETY: `self.cur < self.end` is checked above.
         unsafe {
-            *self.slice.as_mut_ptr() = value;
-            let ptr = self.slice.as_mut_ptr().add(1);
-            let len = self.slice.len() - 1;
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            *self.cur = value;
+            self.cur = self.cur.add(1);
         }
 
         Ok(())
@@ -502,15 +643,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         value: u16,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 2) {
+        if crate::utils::is_unlikely!(self.remaining() < 2) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `self.slice.len() < 2` is checked above.
+        // SAFETY: `self.remaining() >= 2` is checked above.
         unsafe {
-            core::ptr::write_unaligned(self.slice.as_mut_ptr().cast::<u16>(), value);
-            let ptr = self.slice.as_mut_ptr().add(2);
-            let len = self.slice.len() - 2;
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            core::ptr::write_unaligned(self.cur.cast::<u16>(), value);
+            self.cur = self.cur.add(2);
         }
 
         Ok(())
@@ -521,15 +660,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         value: u32,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 4) {
+        if crate::utils::is_unlikely!(self.remaining() < 4) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `self.slice.len() < 4` is checked above.
+        // SAFETY: `self.remaining() >= 4` is checked above.
         unsafe {
-            core::ptr::write_unaligned(self.slice.as_mut_ptr().cast::<u32>(), value);
-            let ptr = self.slice.as_mut_ptr().add(4);
-            let len = self.slice.len() - 4;
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            core::ptr::write_unaligned(self.cur.cast::<u32>(), value);
+            self.cur = self.cur.add(4);
         }
 
         Ok(())
@@ -540,15 +677,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         value: u64,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 8) {
+        if crate::utils::is_unlikely!(self.remaining() < 8) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `self.slice.len() < 8` is checked above.
+        // SAFETY: `self.remaining() >= 8` is checked above.
         unsafe {
-            core::ptr::write_unaligned(self.slice.as_mut_ptr().cast::<u64>(), value);
-            let ptr = self.slice.as_mut_ptr().add(8);
-            let len = self.slice.len() - 8;
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            core::ptr::write_unaligned(self.cur.cast::<u64>(), value);
+            self.cur = self.cur.add(8);
         }
 
         Ok(())
@@ -559,15 +694,13 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         value: u128,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 16) {
+        if crate::utils::is_unlikely!(self.remaining() < 16) {
             return crate::error::cold_encode_error_unexpected_end();
         }
-        // SAFETY: `self.slice.len() < 16` is checked above.
+        // SAFETY: `self.remaining() >= 16` is checked above.
         unsafe {
-            core::ptr::write_unaligned(self.slice.as_mut_ptr().cast::<u128>(), value);
-            let ptr = self.slice.as_mut_ptr().add(16);
-            let len = self.slice.len() - 16;
-            self.slice = core::slice::from_raw_parts_mut(ptr, len);
+            core::ptr::write_unaligned(self.cur.cast::<u128>(), value);
+            self.cur = self.cur.add(16);
         }
 
         Ok(())
@@ -578,10 +711,10 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         len: usize,
     ) -> Option<Result<*mut u8, EncodeError>> {
-        if crate::utils::is_unlikely!(len > self.slice.len()) {
+        if crate::utils::is_unlikely!(len > self.remaining()) {
             Some(crate::error::cold_encode_error_unexpected_end())
         } else {
-            Some(Ok(self.slice.as_mut_ptr()))
+            Some(Ok(self.cur))
         }
     }
 
@@ -590,12 +723,62 @@ impl Writer for SliceWriter<'_> {
         &mut self,
         len: usize,
     ) {
-        // SAFETY: caller verified `len <= self.slice.len()` via `as_mut_slice_for_unchecked`.
-        unsafe {
-            let ptr = self.slice.as_mut_ptr().add(len);
-            let rem = self.slice.len() - len;
-            self.slice = core::slice::from_raw_parts_mut(ptr, rem);
+        // SAFETY: caller verified `len <= self.remaining()` via `as_mut_slice_for_unchecked`.
+        self.cur = unsafe { self.cur.add(len) };
+    }
+
+    #[inline(always)]
+    fn write_tag_u16(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        if crate::utils::is_unlikely!(self.remaining() < 3) {
+            return crate::error::cold_encode_error_unexpected_end();
         }
+        // SAFETY: `self.remaining() >= 3` is checked above.
+        unsafe {
+            *self.cur = tag;
+            core::ptr::write_unaligned(self.cur.add(1).cast::<u16>(), val);
+            self.cur = self.cur.add(3);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        if crate::utils::is_unlikely!(self.remaining() < 5) {
+            return crate::error::cold_encode_error_unexpected_end();
+        }
+        // SAFETY: `self.remaining() >= 5` is checked above.
+        unsafe {
+            *self.cur = tag;
+            core::ptr::write_unaligned(self.cur.add(1).cast::<u32>(), val);
+            self.cur = self.cur.add(5);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        if crate::utils::is_unlikely!(self.remaining() < 9) {
+            return crate::error::cold_encode_error_unexpected_end();
+        }
+        // SAFETY: `self.remaining() >= 9` is checked above.
+        unsafe {
+            *self.cur = tag;
+            core::ptr::write_unaligned(self.cur.add(1).cast::<u64>(), val);
+            self.cur = self.cur.add(9);
+        }
+        Ok(())
     }
 
     #[inline(always)]
@@ -604,17 +787,7 @@ impl Writer for SliceWriter<'_> {
         tag: u8,
         val: u16,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 3) {
-            return crate::error::cold_encode_error_unexpected_end();
-        }
-        // SAFETY: `self.slice.len() >= 3` is checked above.
-        unsafe {
-            let p = self.slice.as_mut_ptr();
-            *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val.to_be());
-            self.slice = core::slice::from_raw_parts_mut(p.add(3), self.slice.len() - 3);
-        }
-        Ok(())
+        self.write_tag_u16(tag, val.to_be())
     }
 
     #[inline(always)]
@@ -623,17 +796,7 @@ impl Writer for SliceWriter<'_> {
         tag: u8,
         val: u32,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 5) {
-            return crate::error::cold_encode_error_unexpected_end();
-        }
-        // SAFETY: `self.slice.len() >= 5` is checked above.
-        unsafe {
-            let p = self.slice.as_mut_ptr();
-            *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val.to_be());
-            self.slice = core::slice::from_raw_parts_mut(p.add(5), self.slice.len() - 5);
-        }
-        Ok(())
+        self.write_tag_u32(tag, val.to_be())
     }
 
     #[inline(always)]
@@ -642,17 +805,7 @@ impl Writer for SliceWriter<'_> {
         tag: u8,
         val: u64,
     ) -> Result<(), EncodeError> {
-        if crate::utils::is_unlikely!(self.slice.len() < 9) {
-            return crate::error::cold_encode_error_unexpected_end();
-        }
-        // SAFETY: `self.slice.len() >= 9` is checked above.
-        unsafe {
-            let p = self.slice.as_mut_ptr();
-            *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val.to_be());
-            self.slice = core::slice::from_raw_parts_mut(p.add(9), self.slice.len() - 9);
-        }
-        Ok(())
+        self.write_tag_u64(tag, val.to_be())
     }
 }
 
@@ -754,6 +907,51 @@ impl Writer for UncheckedSliceWriter {
         }
         Ok(())
     }
+
+    #[inline(always)]
+    fn write_tag_u16(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        // SAFETY: caller guaranteed enough writable bytes for all writes on this writer.
+        unsafe {
+            *self.ptr = tag;
+            core::ptr::write_unaligned(self.ptr.add(1).cast::<u16>(), val);
+            self.ptr = self.ptr.add(3);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        // SAFETY: caller guaranteed enough writable bytes for all writes on this writer.
+        unsafe {
+            *self.ptr = tag;
+            core::ptr::write_unaligned(self.ptr.add(1).cast::<u32>(), val);
+            self.ptr = self.ptr.add(5);
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        // SAFETY: caller guaranteed enough writable bytes for all writes on this writer.
+        unsafe {
+            *self.ptr = tag;
+            core::ptr::write_unaligned(self.ptr.add(1).cast::<u64>(), val);
+            self.ptr = self.ptr.add(9);
+        }
+        Ok(())
+    }
 }
 
 /// A writer that counts how many bytes were written. This is useful for e.g. pre-allocating buffers before writing to them.
@@ -763,6 +961,8 @@ pub struct SizeWriter {
     pub bytes_written: usize,
 }
 impl Writer for SizeWriter {
+    const IS_SIZE_WRITER: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -830,6 +1030,36 @@ impl Writer for SizeWriter {
     ) -> bool {
         self.bytes_written += len;
         true
+    }
+
+    #[inline(always)]
+    fn write_tag_u16(
+        &mut self,
+        _: u8,
+        _: u16,
+    ) -> Result<(), EncodeError> {
+        self.bytes_written += 3;
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32(
+        &mut self,
+        _: u8,
+        _: u32,
+    ) -> Result<(), EncodeError> {
+        self.bytes_written += 5;
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64(
+        &mut self,
+        _: u8,
+        _: u64,
+    ) -> Result<(), EncodeError> {
+        self.bytes_written += 9;
+        Ok(())
     }
 
     #[inline(always)]

@@ -71,7 +71,7 @@ where
     let mut serde_decoder =
         BorrowedSerdeDecoder::<DecoderImpl<SliceReader<'de>, C, ()>>::from_slice(slice, config, ());
     let result = D::deserialize(serde_decoder.as_deserializer())?;
-    let bytes_read = slice.len() - serde_decoder.de.borrow_reader().slice.len();
+    let bytes_read = slice.len() - serde_decoder.de.borrow_reader().remaining();
     Ok((result, bytes_read))
 }
 
@@ -91,7 +91,7 @@ where
     let mut serde_decoder =
         BorrowedSerdeDecoder::<DecoderImpl<SliceReader<'de>, C, ()>>::from_slice(slice, config, ());
     let result = seed.deserialize(serde_decoder.as_deserializer())?;
-    let bytes_read = slice.len() - serde_decoder.de.borrow_reader().slice.len();
+    let bytes_read = slice.len() - serde_decoder.de.borrow_reader().remaining();
     Ok((result, bytes_read))
 }
 

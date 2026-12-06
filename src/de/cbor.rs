@@ -656,84 +656,81 @@ fn decode_i64_after_first<R: Reader, C: Config>(
 /// Returns `DecodeError` if the encoding fails.
 #[inline(always)]
 pub(crate) fn decode_i128<R: Reader, C: Config>(reader: &mut R) -> Result<i128, DecodeError> {
-    if let Some(bytes) = reader.peek_read(1).filter(|b| !b.is_empty()) {
-        let first = unsafe { *bytes.as_ptr() };
-        if crate::utils::is_likely!(first < 24) {
-            reader.consume(1);
-            return Ok(i128::from(first));
-        }
-        if crate::utils::is_likely!((0x20..0x20 + 24).contains(&first)) {
-            reader.consume(1);
-            return Ok(-1 - i128::from(first - 0x20));
-        }
+    let first = reader.read_u8()?;
+    if crate::utils::is_likely!(first < 24) {
+        return Ok(i128::from(first));
     }
-    if let Some(bytes) = reader.peek_read(9).filter(|b| b.len() >= 9) {
-        let first = unsafe { *bytes.as_ptr() };
-        let det = C::CBOR_OPTIONS.deterministic_mode != CborDeterministicMode::None;
-        if crate::utils::is_unlikely!(first == 24) {
-            let val = unsafe { *bytes.as_ptr().add(1) };
-            if !det || val >= 24 {
-                reader.consume(2);
-                return Ok(i128::from(val));
-            }
-        }
-        if crate::utils::is_unlikely!(first == 25) {
-            let val = u16::from_be(unsafe { bytes.as_ptr().add(1).cast::<u16>().read_unaligned() });
-            if !det || val > 0xFF {
-                reader.consume(3);
-                return Ok(i128::from(val));
-            }
-        }
-        if crate::utils::is_unlikely!(first == 26) {
-            let val = u32::from_be(unsafe { bytes.as_ptr().add(1).cast::<u32>().read_unaligned() });
-            if !det || val > 0xFFFF {
-                reader.consume(5);
-                return Ok(i128::from(val));
-            }
-        }
-        if crate::utils::is_likely!(first == 27) {
-            let val = u64::from_be(unsafe { bytes.as_ptr().add(1).cast::<u64>().read_unaligned() });
-            if !det || val > 0xFFFF_FFFF {
-                reader.consume(9);
-                return Ok(i128::from(val));
-            }
-        }
-        if crate::utils::is_unlikely!(first == 0x38) {
-            let val = unsafe { *bytes.as_ptr().add(1) };
-            if !det || val >= 24 {
-                reader.consume(2);
-                return Ok(-1 - i128::from(val));
-            }
-        }
-        if crate::utils::is_unlikely!(first == 0x39) {
-            let val = u16::from_be(unsafe { bytes.as_ptr().add(1).cast::<u16>().read_unaligned() });
-            if !det || val > 0xFF {
-                reader.consume(3);
-                return Ok(-1 - i128::from(val));
-            }
-        }
-        if crate::utils::is_unlikely!(first == 0x3A) {
-            let val = u32::from_be(unsafe { bytes.as_ptr().add(1).cast::<u32>().read_unaligned() });
-            if !det || val > 0xFFFF {
-                reader.consume(5);
-                return Ok(-1 - i128::from(val));
-            }
-        }
-        if crate::utils::is_likely!(first == 0x3B) {
-            let val = u64::from_be(unsafe { bytes.as_ptr().add(1).cast::<u64>().read_unaligned() });
-            if !det || val > 0xFFFF_FFFF {
-                reader.consume(9);
-                return Ok(-1 - i128::from(val));
-            }
-        }
+    if crate::utils::is_likely!((0x20..0x38).contains(&first)) {
+        return Ok(-1 - i128::from(first - 0x20));
     }
-    decode_i128_cold::<R, C>(reader)
+    let det = C::CBOR_OPTIONS.deterministic_mode != CborDeterministicMode::None;
+    match first {
+        | 24 => {
+            let val = reader.read_u8()?;
+            if det && val < 24 {
+                return cold_decode_error_invalid_cbor_info(24);
+            }
+            Ok(i128::from(val))
+        },
+        | 25 => {
+            let val = u16::from_be(reader.read_u16()?);
+            if det && val <= 0xFF {
+                return cold_decode_error_invalid_cbor_info(25);
+            }
+            Ok(i128::from(val))
+        },
+        | 26 => {
+            let val = u32::from_be(reader.read_u32()?);
+            if det && val <= 0xFFFF {
+                return cold_decode_error_invalid_cbor_info(26);
+            }
+            Ok(i128::from(val))
+        },
+        | 27 => {
+            let val = u64::from_be(reader.read_u64()?);
+            if det && val <= 0xFFFF_FFFF {
+                return cold_decode_error_invalid_cbor_info(27);
+            }
+            Ok(i128::from(val))
+        },
+        | 0x38 => {
+            let val = reader.read_u8()?;
+            if det && val < 24 {
+                return cold_decode_error_invalid_cbor_info(24);
+            }
+            Ok(-1 - i128::from(val))
+        },
+        | 0x39 => {
+            let val = u16::from_be(reader.read_u16()?);
+            if det && val <= 0xFF {
+                return cold_decode_error_invalid_cbor_info(25);
+            }
+            Ok(-1 - i128::from(val))
+        },
+        | 0x3A => {
+            let val = u32::from_be(reader.read_u32()?);
+            if det && val <= 0xFFFF {
+                return cold_decode_error_invalid_cbor_info(26);
+            }
+            Ok(-1 - i128::from(val))
+        },
+        | 0x3B => {
+            let val = u64::from_be(reader.read_u64()?);
+            if det && val <= 0xFFFF_FFFF {
+                return cold_decode_error_invalid_cbor_info(27);
+            }
+            Ok(-1 - i128::from(val))
+        },
+        | _ => decode_i128_after_first::<R, C>(reader, first),
+    }
 }
 
 #[inline(never)]
 #[cold]
-fn decode_i128_cold<R: Reader, C: Config>(reader: &mut R) -> Result<i128, DecodeError> {
-    let first = reader.read_u8()?;
+fn decode_i128_after_first<R: Reader, C: Config>(
+    reader: &mut R,
+    first: u8,
+) -> Result<i128, DecodeError> {
     let (major, val, indefinite) = decode_after_first_opts(reader, first, C::CBOR_OPTIONS)?;
     if indefinite {
         return cold_decode_error_unexpected_end(0);

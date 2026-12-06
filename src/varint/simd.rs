@@ -1,18 +1,18 @@
 #![allow(unsafe_code)]
 #![allow(clippy::cast_ptr_alignment)]
-#[cfg(all(feature = "simd", target_arch = "aarch64"))]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use core::arch::aarch64::*;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::__m128i;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::_mm_cmpgt_epi8;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::_mm_loadu_si128;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::_mm_movemask_epi8;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::_mm_set1_epi8;
-#[cfg(all(feature = "simd", target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use core::arch::x86_64::_mm_xor_si128;
 
 /// Results of a SIMD varint scan.
@@ -27,8 +27,7 @@ pub struct VarintScan {
 pub fn scan_single_byte_varints(bytes: &[u8]) -> VarintScan {
     let mut count = 0;
 
-    #[cfg(feature = "simd")]
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     {
         if bytes.len() >= 16 {
             unsafe {
@@ -54,8 +53,7 @@ pub fn scan_single_byte_varints(bytes: &[u8]) -> VarintScan {
         }
     }
 
-    #[cfg(feature = "simd")]
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         if bytes.len() >= 16 {
             unsafe {
@@ -75,8 +73,10 @@ pub fn scan_single_byte_varints(bytes: &[u8]) -> VarintScan {
         }
     }
 
-    #[cfg(all(feature = "simd", feature = "hw-acceleration"))]
-    #[cfg(any(target_arch = "riscv64", target_arch = "riscv32"))]
+    #[cfg(all(
+        any(target_arch = "riscv64", target_arch = "riscv32"),
+        target_feature = "v"
+    ))]
     {
         if bytes.len() >= 16 {
             unsafe {
@@ -102,6 +102,7 @@ pub fn scan_single_byte_varints(bytes: &[u8]) -> VarintScan {
                         first = out(reg) first,
                         out("v0") _,
                         out("v8") _,
+                        options(nostack, readonly),
                     );
 
                     if first >= 0 {

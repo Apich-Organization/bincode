@@ -31,12 +31,6 @@ features = [
 ]
 package = "bincode-next"
 
-[features]
-# SIMD fast paths in the library. Disable with `cargo fuzz run <t> --no-default-features`
-# to fuzz the scalar fallbacks (CI runs the decoders in both modes).
-default = ["simd"]
-simd = ["bincode_next/simd"]
-
 # Prevent this from interfering with workspaces
 [workspace]
 members = ["."]

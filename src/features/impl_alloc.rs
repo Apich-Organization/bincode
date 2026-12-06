@@ -57,6 +57,8 @@ impl VecWriter {
 }
 
 impl enc::write::Writer for VecWriter {
+    const SUPPORTS_CONTIGUOUS_UNCHECKED: bool = true;
+
     #[inline(always)]
     fn write(
         &mut self,
@@ -151,7 +153,7 @@ impl enc::write::Writer for VecWriter {
     }
 
     #[inline(always)]
-    fn write_tag_u16_be(
+    fn write_tag_u16(
         &mut self,
         tag: u8,
         val: u16,
@@ -161,14 +163,14 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u16>(), val);
             self.inner.set_len(len + 3);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u32_be(
+    fn write_tag_u32(
         &mut self,
         tag: u8,
         val: u32,
@@ -178,14 +180,14 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u32>(), val);
             self.inner.set_len(len + 5);
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn write_tag_u64_be(
+    fn write_tag_u64(
         &mut self,
         tag: u8,
         val: u64,
@@ -195,10 +197,37 @@ impl enc::write::Writer for VecWriter {
             let len = self.inner.len();
             let p = self.inner.as_mut_ptr().add(len);
             *p = tag;
-            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val.to_be());
+            core::ptr::write_unaligned(p.add(1).cast::<u64>(), val);
             self.inner.set_len(len + 9);
         }
         Ok(())
+    }
+
+    #[inline(always)]
+    fn write_tag_u16_be(
+        &mut self,
+        tag: u8,
+        val: u16,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u16(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u32_be(
+        &mut self,
+        tag: u8,
+        val: u32,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u32(tag, val.to_be())
+    }
+
+    #[inline(always)]
+    fn write_tag_u64_be(
+        &mut self,
+        tag: u8,
+        val: u64,
+    ) -> Result<(), EncodeError> {
+        self.write_tag_u64(tag, val.to_be())
     }
 }
 
@@ -224,6 +253,23 @@ where
     };
     // Include the 8-byte prefix size if fingerprinting is enabled, we could just do capacity + 8 to be safe
     // but the write below handles resizing anyway.
+    let mut buf = Vec::<u8>::with_capacity(size + 8);
+    {
+        let mut writer = crate::enc::write::SliceWriter::from_uninit(buf.spare_capacity_mut());
+        match C::Mode::encode_check(&config, &mut writer).and_then(|()| {
+            let mut encoder = enc::EncoderImpl::<_, C>::new(writer, config);
+            val.encode(&mut encoder)?;
+            Ok(encoder.into_writer().bytes_written())
+        }) {
+            | Ok(written) => {
+                // SAFETY: `SliceWriter::from_uninit` wrote `written` contiguous bytes into `buf`'s spare capacity.
+                unsafe { buf.set_len(written) };
+                return Ok(buf);
+            },
+            | Err(EncodeError::UnexpectedEnd) => {},
+            | Err(e) => return Err(e),
+        }
+    }
     let mut writer = VecWriter::with_capacity(size + 8);
     C::Mode::encode_check(&config, &mut writer)?;
     let mut encoder = enc::EncoderImpl::<_, C>::new(writer, config);
@@ -300,6 +346,9 @@ where
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
         }
+        if len == 0 {
+            return Ok(Self::new());
+        }
         decoder.claim_container_read::<(K, V)>(len)?;
 
         let mut map = Self::new();
@@ -347,6 +396,9 @@ where
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
         }
+        if len == 0 {
+            return Ok(Self::new());
+        }
         decoder.claim_container_read::<(K, V)>(len)?;
 
         let mut map = Self::new();
@@ -392,6 +444,41 @@ where
             );
         } else {
             encoder.encode_map_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(key_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    K::__FIXED_SIZE_BINCODE_FIXED,
+                    K::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(val_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    V::__FIXED_SIZE_BINCODE_FIXED,
+                    V::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(pair_sz) = key_sz.checked_add(val_sz)
+                && let Some(total) = self.len().checked_mul(pair_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each entry
+                    // writes exactly `pair_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for (key, val) in self {
+                        key.encode(&mut unchecked_enc)?;
+                        val.encode(&mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for (key, val) in self {
                 key.encode(encoder)?;
                 val.encode(encoder)?;
@@ -425,6 +512,9 @@ where
             }
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
+        }
+        if len == 0 {
+            return Ok(Self::new());
         }
         decoder.claim_container_read::<T>(len)?;
 
@@ -470,6 +560,9 @@ where
             decoder.reader().read_u8()?; // consume 0xFF
             return Ok(map);
         }
+        if len == 0 {
+            return Ok(Self::new());
+        }
         decoder.claim_container_read::<T>(len)?;
 
         let mut map = Self::new();
@@ -513,6 +606,35 @@ where
             );
         } else {
             encoder.encode_slice_len(self.len())?;
+            if self.is_empty() {
+                return Ok(());
+            }
+            if format == Format::Bincode
+                && let Some(elem_sz) = crate::utils::fixed_wire_size::<E::C>(
+                    T::__FIXED_SIZE_BINCODE_FIXED,
+                    T::__FIXED_SIZE_BINCODE_VARINT,
+                )
+                && let Some(total) = self.len().checked_mul(elem_sz)
+            {
+                if encoder.writer().write_fixed_size_hint(total) {
+                    return Ok(());
+                }
+                if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                    let ptr = res?;
+                    // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each item
+                    // writes exactly `elem_sz` bytes.
+                    let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                        unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                        *encoder.config(),
+                    );
+                    for item in self {
+                        item.encode(&mut unchecked_enc)?;
+                    }
+                    // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                    unsafe { encoder.writer().advance_unchecked(total) };
+                    return Ok(());
+                }
+            }
             for item in self {
                 item.encode(encoder)?;
             }
@@ -551,35 +673,26 @@ where
         &self,
         encoder: &mut E,
     ) -> Result<(), EncodeError> {
-        let is_u8 = unty::type_equal::<T, u8>() || unty::type_equal::<T, i8>();
         let is_bincode = matches!(
             <E::C as crate::config::InternalFormatConfig>::FORMAT,
             crate::config::Format::Bincode | crate::config::Format::BincodeDeterministic
         );
-        let is_fixed = matches!(E::C::INT_ENCODING, IntEncoding::Fixed);
-        let is_native_endian = match E::C::ENDIAN {
-            | Endianness::Little => cfg!(target_endian = "little"),
-            | Endianness::Big => cfg!(target_endian = "big"),
-        };
 
         encoder.encode_slice_len(self.len())?;
-        if is_bincode
-            && (is_u8
-                || (is_native_endian
-                    && (unty::type_equal::<T, f32>()
-                        || unty::type_equal::<T, f64>()
-                        || (is_fixed
-                            && (unty::type_equal::<T, u16>()
-                                || unty::type_equal::<T, i16>()
-                                || unty::type_equal::<T, u32>()
-                                || unty::type_equal::<T, i32>()
-                                || unty::type_equal::<T, u64>()
-                                || unty::type_equal::<T, i64>()
-                                || unty::type_equal::<T, u128>()
-                                || unty::type_equal::<T, i128>())))))
-        {
+        if self.is_empty() {
+            return Ok(());
+        }
+        if crate::utils::is_pod_bulk_copy::<E::C>(
+            T::__IS_POD_NATIVE_FIXED,
+            T::__IS_POD_NATIVE_VARINT,
+            core::mem::size_of::<T>(),
+        ) {
             let slices: (&[T], &[T]) = self.as_slices();
-            // SAFETY: T is a primitive type (pod), so it's safe to copy its bytes.
+            let total_bytes = (slices.0.len() + slices.1.len()) * core::mem::size_of::<T>();
+            if encoder.writer().write_fixed_size_hint(total_bytes) {
+                return Ok(());
+            }
+            // SAFETY: `is_pod_bulk_copy` verified `T` has no padding and matches wire format/endianness.
             unsafe {
                 let s1 = core::slice::from_raw_parts(
                     slices.0.as_ptr().cast::<u8>(),
@@ -591,6 +704,63 @@ where
                 );
                 encoder.writer().write(s1)?;
                 encoder.writer().write(s2)?;
+            }
+        } else if is_bincode
+            && let Some(elem_size) = crate::utils::fixed_wire_size::<E::C>(
+                T::__FIXED_SIZE_BINCODE_FIXED,
+                T::__FIXED_SIZE_BINCODE_VARINT,
+            )
+            && let Some(total) = self.len().checked_mul(elem_size)
+        {
+            if encoder.writer().write_fixed_size_hint(total) {
+                return Ok(());
+            }
+            if let Some(res) = encoder.writer().as_mut_slice_for_unchecked(total) {
+                let ptr = res?;
+                // SAFETY: `as_mut_slice_for_unchecked(total)` succeeded and each element
+                // writes exactly `elem_size` bytes.
+                let mut unchecked_enc = crate::enc::EncoderImpl::new(
+                    unsafe { crate::enc::write::UncheckedSliceWriter::new(ptr) },
+                    *encoder.config(),
+                );
+                for item in self {
+                    item.encode(&mut unchecked_enc)?;
+                }
+                // SAFETY: all `total` bytes were initialized by `unchecked_enc`.
+                unsafe { encoder.writer().advance_unchecked(total) };
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
+            }
+        } else if is_bincode && matches!(E::C::INT_ENCODING, IntEncoding::Variable) {
+            let slices: (&[T], &[T]) = self.as_slices();
+            if <E::W as enc::write::Writer>::IS_SIZE_WRITER
+                && let Some(len0) = <T as Encode>::__varint_slice_len(slices.0)
+                && let Some(len1) = <T as Encode>::__varint_slice_len(slices.1)
+                && let Some(total) = len0.checked_add(len1)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as enc::write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && self.len() >= crate::enc::VARINT_BATCH_MIN_LEN
+            {
+                let slices_arr: [&[T]; 2] = slices.into();
+                for slice in slices_arr {
+                    if slice.len() >= crate::enc::VARINT_BATCH_MIN_LEN {
+                        crate::enc::encode_varint_slice_chunked(slice, encoder)?;
+                    } else {
+                        for item in slice {
+                            item.encode(encoder)?;
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            for item in self {
+                item.encode(encoder)?;
             }
         } else {
             for item in self {
@@ -873,23 +1043,10 @@ where
                                 let ptr = v.as_mut_ptr();
                                 for j in 0..len {
                                     // Architecture-specific prefetching for large batches
-                                    #[cfg(target_arch = "x86_64")]
-                                    unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
-                                            core::arch::x86_64::_mm_prefetch(
-                                                reader.slice.as_ptr().add(64).cast::<i8>(),
-                                                core::arch::x86_64::_MM_HINT_T0,
-                                            );
-                                        }
-                                    }
-                                    #[cfg(target_arch = "aarch64")]
-                                    unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
-                                            core::arch::asm!(
-                                                "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.slice.as_ptr().add(64),
-                                                options(nostack, preserves_flags, readonly)
-                                            );
+                                    if j.trailing_zeros() >= 3 && reader.remaining() > 64 {
+                                        // SAFETY: `reader.remaining() > 64`, prefetch is a non-faulting hint.
+                                        unsafe {
+                                            crate::utils::prefetch_read(reader.as_ptr().add(64));
                                         }
                                     }
 
@@ -928,7 +1085,7 @@ where
                             decode_mega!(varint_decode_i128, i128);
                         }
 
-                        let consumed = bytes.len() - reader.slice.len();
+                        let consumed = bytes.len() - reader.remaining();
                         decoder.reader().consume(consumed);
                         if <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some() {
                             // A varint element can occupy more bytes on the wire than its in-memory size
@@ -1124,25 +1281,12 @@ where
                             let ptr = v.as_mut_ptr();
                             for j in 0..len {
                                 // Architecture-specific prefetching for large batches
-                                #[cfg(target_arch = "x86_64")]
-                                unsafe {
-                                    if j % 8 == 0 && reader.slice.len() > 64 {
-                                        core::arch::x86_64::_mm_prefetch(
-                                            reader.slice.as_ptr().add(64).cast::<i8>(),
-                                            core::arch::x86_64::_MM_HINT_T0,
-                                        );
+                                if j.trailing_zeros() >= 3 && reader.remaining() > 64 {
+                                    // SAFETY: `reader.remaining() > 64`, prefetch is a non-faulting hint.
+                                    unsafe {
+                                        crate::utils::prefetch_read(reader.as_ptr().add(64));
                                     }
                                 }
-                                    #[cfg(target_arch = "aarch64")]
-                                    unsafe {
-                                        if j % 8 == 0 && reader.slice.len() > 64 {
-                                            core::arch::asm!(
-                                                "prfm pldl1keep, [{ptr}]",
-                                                ptr = in(reg) reader.slice.as_ptr().add(64),
-                                                options(nostack, preserves_flags, readonly)
-                                            );
-                                        }
-                                    }
                                 unsafe {
                                     core::ptr::write(
                                         ptr.add(j),
@@ -1178,7 +1322,7 @@ where
                         borrow_mega!(varint_decode_i128, i128);
                     }
 
-                    let consumed = bytes.len() - reader.slice.len();
+                    let consumed = bytes.len() - reader.remaining();
                     decoder.reader().consume(consumed);
                     if <D::C as crate::config::InternalLimitConfig>::LIMIT.is_some() {
                         // A varint element can occupy more bytes on the wire than its in-memory size
@@ -1315,6 +1459,27 @@ where
             for item in self {
                 item.encode(encoder)?;
             }
+        } else if is_bincode
+            && matches!(
+                <E::C as crate::config::InternalIntEncodingConfig>::INT_ENCODING,
+                IntEncoding::Variable
+            )
+        {
+            if <E::W as enc::write::Writer>::IS_SIZE_WRITER
+                && let Some(total) = <T as Encode>::__varint_slice_len(self)
+            {
+                encoder.writer().write_fixed_size_hint(total);
+                return Ok(());
+            }
+            if <E::W as enc::write::Writer>::SUPPORTS_CONTIGUOUS_UNCHECKED
+                && <T as Encode>::__VARINT_MAX_SIZE.is_some()
+                && self.len() >= crate::enc::VARINT_BATCH_MIN_LEN
+            {
+                return crate::enc::encode_varint_slice_chunked(self, encoder);
+            }
+            for item in self {
+                item.encode(encoder)?;
+            }
         } else {
             for item in self {
                 item.encode(encoder)?;
@@ -1373,6 +1538,8 @@ impl Encode for String {
     }
 }
 
+// Heap-indirected smart pointers (`Box`, `Rc`, `Arc`) intentionally keep `__FIXED_SIZE_*` and
+// `__VARINT_MAX_SIZE` as `None` to avoid compile-time const-eval cycles (`E0391`) on recursive types.
 impl<Context, T> Decode<Context> for Box<T>
 where
     T: Decode<Context>,
@@ -1438,6 +1605,11 @@ where
     T: ToOwned + ?Sized,
     <T as ToOwned>::Owned: Decode<Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        <<T as ToOwned>::Owned as Decode<Context>>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        <<T as ToOwned>::Owned as Decode<Context>>::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let t = <T as ToOwned>::Owned::decode(decoder)?;
@@ -1449,6 +1621,11 @@ where
     T: ToOwned + ?Sized,
     &'cow T: BorrowDecode<'cow, Context>,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> =
+        <&'cow T as BorrowDecode<'cow, Context>>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> =
+        <&'cow T as BorrowDecode<'cow, Context>>::__FIXED_SIZE_BINCODE_VARINT;
+
     #[inline(always)]
     fn borrow_decode<D: BorrowDecoder<'cow, Context = Context>>(
         decoder: &mut D
@@ -1463,6 +1640,10 @@ where
     T: ToOwned + ?Sized,
     for<'a> &'a T: Encode,
 {
+    const __FIXED_SIZE_BINCODE_FIXED: Option<usize> = <&T as Encode>::__FIXED_SIZE_BINCODE_FIXED;
+    const __FIXED_SIZE_BINCODE_VARINT: Option<usize> = <&T as Encode>::__FIXED_SIZE_BINCODE_VARINT;
+    const __VARINT_MAX_SIZE: Option<usize> = <&T as Encode>::__VARINT_MAX_SIZE;
+
     #[inline(always)]
     fn encode<E: Encoder>(
         &self,
