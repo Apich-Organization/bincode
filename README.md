@@ -9,6 +9,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.6084/m9.figshare.31410402.svg)](https://doi.org/10.6084/m9.figshare.31410402)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12960/badge)](https://www.bestpractices.dev/projects/12960)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Apich-Organization/bincode/badge)](https://securityscorecards.dev/viewer/?uri=github.com/Apich-Organization/bincode)
+[![CodeScene Average Code Health](https://codescene.io/projects/88793/status-badges/average-code-health)](https://codescene.io/projects/88793)
 
 **Bincode-Next** is a high-performance binary encoder/decoder pair that uses a zero-fluff encoding scheme. It is a modernized fork of the original `bincode` library, maintained by the Apich Organization to ensure continued development and extreme performance optimizations for the Rust ecosystem.
 
