@@ -9,7 +9,7 @@ members = ["."]
 
 [dependencies]
 bincode-next = { path = "../..", features = ["full"] }
-dtact = "0.3"
+dtact = "0.4"
 criterion = { version = "0.8", features = ["async_tokio"] }
 tokio = { version = "1.54", features = ["rt", "macros", "rt-multi-thread", "io-util", "fs"] }
 futures = "0.3"

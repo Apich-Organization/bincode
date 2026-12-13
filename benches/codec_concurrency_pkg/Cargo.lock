@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "bincode-next"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "bincode_derive-next",
  "futures-io",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "bincode_derive-next"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "virtue-next",
 ]
@@ -382,22 +382,22 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "dtact"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcfc3658b289f43acf5af915dfdfaadcc6d511425880caa55788b680e67b3986"
+checksum = "ce51122becd379f328e5b9a12028b1abfe73bf80685906a8f2ea45ad077bc0c0"
 dependencies = [
  "cbindgen",
  "dtact-macros",
  "libc",
  "loom",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "dtact-macros"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47262855fa2bb739a5f202d17ed3d21445758b3118c0e536b95ac53fa20801bb"
+checksum = "af97b97dfe8f04c43c33e324c1c96494700da3ee3eae9588e3664ce7931a4781"
 dependencies = [
  "proc-macro2",
  "quote",
