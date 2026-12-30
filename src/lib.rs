@@ -454,6 +454,13 @@
 //! Async (UFA)**. Synchronous `Decode` traits run on a dedicated lightweight fiber stack,
 //! avoiding state-machine code generation overhead entirely.
 //!
+//! > **Thread-migration requirement:** The future returned by `decode_async*` implements `Send`
+//! > and may be resumed on a different OS thread whenever the async reader returns
+//! > `Poll::Pending`. Custom `Decode` / `serde::Deserialize` implementations **must not** hold
+//! > `!Send` locals or references to `thread_local!` storage across any read call on a
+//! > multithreaded executor (doing so is **Undefined Behavior**; use a single-threaded executor
+//! > or `LocalSet` if thread-affine state is required).
+//!
 //! ```rust
 //! #[cfg(feature = "async-fiber")]
 //! use bincode_next::Decode;
@@ -894,9 +901,28 @@ where
     D::decode(&mut decoder)
 }
 
-/// Attempt to decode a given type `T` from the given async reader safely using a non-blocking fiber.
+/// Attempt to decode a given type `T` from the given async reader using a non-blocking fiber.
 ///
 /// Requires the `async-fiber` feature.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous [`Decode`] implementations run on a manually switched fiber stack whose returned
+/// future implements `Send`. Whenever the underlying async reader returns `Poll::Pending`, the
+/// fiber yields and a multithreaded executor may move and resume the suspended stack on a
+/// different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom [`Decode`] implementations **must not** hold `!Send` values (such as `Rc`,
+/// `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same thread)
+/// or references into thread-local storage (`thread_local!`) across any `Reader` / `Decoder` read
+/// call when polled on a multithreaded executor. Violating this requirement while moving the
+/// future across threads causes **Undefined Behavior**.
+///
+/// Standard derived [`Decode`] implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom decoder relies on thread-local
+/// or `!Send` state across reads, poll the returned future on a single-threaded executor or
+/// `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -923,6 +949,25 @@ where
 /// This is the primary implementation for runtimes that use the `futures-io` traits (e.g. `async-std`, `smol`).
 ///
 /// Requires the `async-fiber` feature.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous [`Decode`] implementations run on a manually switched fiber stack whose returned
+/// future implements `Send`. Whenever the underlying async reader returns `Poll::Pending`, the
+/// fiber yields and a multithreaded executor may move and resume the suspended stack on a
+/// different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom [`Decode`] implementations **must not** hold `!Send` values (such as `Rc`,
+/// `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same thread)
+/// or references into thread-local storage (`thread_local!`) across any `Reader` / `Decoder` read
+/// call when polled on a multithreaded executor. Violating this requirement while moving the
+/// future across threads causes **Undefined Behavior**.
+///
+/// Standard derived [`Decode`] implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom decoder relies on thread-local
+/// or `!Send` state across reads, poll the returned future on a single-threaded executor or
+/// `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -953,9 +998,28 @@ where
         .await
 }
 
-/// Attempt to decode a given type `T` from the given tokio async reader safely using a non-blocking fiber.
+/// Attempt to decode a given type `T` from the given tokio async reader using a non-blocking fiber.
 ///
 /// Requires the `tokio` and `async-fiber` features.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous [`Decode`] implementations run on a manually switched fiber stack whose returned
+/// future implements `Send`. Whenever the underlying async reader returns `Poll::Pending`, the
+/// fiber yields and a multithreaded executor may move and resume the suspended stack on a
+/// different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom [`Decode`] implementations **must not** hold `!Send` values (such as `Rc`,
+/// `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same thread)
+/// or references into thread-local storage (`thread_local!`) across any `Reader` / `Decoder` read
+/// call when polled on a multithreaded executor. Violating this requirement while moving the
+/// future across threads causes **Undefined Behavior**.
+///
+/// Standard derived [`Decode`] implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom decoder relies on thread-local
+/// or `!Send` state across reads, poll the returned future on a single-threaded executor or
+/// `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -981,6 +1045,25 @@ where
 ///
 /// Requires the `tokio` and `async-fiber` features.
 ///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous [`Decode`] implementations run on a manually switched fiber stack whose returned
+/// future implements `Send`. Whenever the underlying async reader returns `Poll::Pending`, the
+/// fiber yields and a multithreaded executor may move and resume the suspended stack on a
+/// different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom [`Decode`] implementations **must not** hold `!Send` values (such as `Rc`,
+/// `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same thread)
+/// or references into thread-local storage (`thread_local!`) across any `Reader` / `Decoder` read
+/// call when polled on a multithreaded executor. Violating this requirement while moving the
+/// future across threads causes **Undefined Behavior**.
+///
+/// Standard derived [`Decode`] implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom decoder relies on thread-local
+/// or `!Send` state across reads, poll the returned future on a single-threaded executor or
+/// `LocalSet` so it never migrates across OS threads.
+///
 /// # Errors
 ///
 /// Returns a `DecodeError` if the reader fails or the data is invalid.
@@ -1003,9 +1086,28 @@ where
     decode_async_with_context::<T, _, C, Context>(config, reader, context).await
 }
 
-/// Attempt to decode a given serde-compatible type `T` from the given async reader safely using a non-blocking fiber.
+/// Attempt to decode a given serde-compatible type `T` from the given async reader using a non-blocking fiber.
 ///
 /// Requires the `async-fiber` and `serde` features.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous `serde::Deserialize` implementations run on a manually switched fiber stack whose
+/// returned future implements `Send`. Whenever the underlying async reader returns
+/// `Poll::Pending`, the fiber yields and a multithreaded executor may move and resume the
+/// suspended stack on a different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom `serde::Deserialize` implementations **must not** hold `!Send` values (such as
+/// `Rc`, `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same
+/// thread) or references into thread-local storage (`thread_local!`) across any read call when
+/// polled on a multithreaded executor. Violating this requirement while moving the future across
+/// threads causes **Undefined Behavior**.
+///
+/// Standard derived `serde::Deserialize` implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom deserializer relies on
+/// thread-local or `!Send` state across reads, poll the returned future on a single-threaded
+/// executor or `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -1030,6 +1132,25 @@ where
 /// Attempt to decode a given serde-compatible type `T` from the given async reader using a non-blocking fiber and a context.
 ///
 /// Requires the `async-fiber` and `serde` features.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous `serde::Deserialize` implementations run on a manually switched fiber stack whose
+/// returned future implements `Send`. Whenever the underlying async reader returns
+/// `Poll::Pending`, the fiber yields and a multithreaded executor may move and resume the
+/// suspended stack on a different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom `serde::Deserialize` implementations **must not** hold `!Send` values (such as
+/// `Rc`, `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same
+/// thread) or references into thread-local storage (`thread_local!`) across any read call when
+/// polled on a multithreaded executor. Violating this requirement while moving the future across
+/// threads causes **Undefined Behavior**.
+///
+/// Standard derived `serde::Deserialize` implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom deserializer relies on
+/// thread-local or `!Send` state across reads, poll the returned future on a single-threaded
+/// executor or `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -1060,9 +1181,28 @@ where
         .await
 }
 
-/// Attempt to decode a given serde-compatible type `T` from the given tokio async reader safely using a non-blocking fiber.
+/// Attempt to decode a given serde-compatible type `T` from the given tokio async reader using a non-blocking fiber.
 ///
 /// Requires the `tokio`, `async-fiber` and `serde` features.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous `serde::Deserialize` implementations run on a manually switched fiber stack whose
+/// returned future implements `Send`. Whenever the underlying async reader returns
+/// `Poll::Pending`, the fiber yields and a multithreaded executor may move and resume the
+/// suspended stack on a different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom `serde::Deserialize` implementations **must not** hold `!Send` values (such as
+/// `Rc`, `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same
+/// thread) or references into thread-local storage (`thread_local!`) across any read call when
+/// polled on a multithreaded executor. Violating this requirement while moving the future across
+/// threads causes **Undefined Behavior**.
+///
+/// Standard derived `serde::Deserialize` implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom deserializer relies on
+/// thread-local or `!Send` state across reads, poll the returned future on a single-threaded
+/// executor or `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///
@@ -1087,6 +1227,25 @@ where
 /// Attempt to decode a given serde-compatible type `T` from the given tokio async reader using a non-blocking fiber and a context.
 ///
 /// Requires the `tokio`, `async-fiber` and `serde` features.
+///
+/// # Thread-Migration & Soundness Requirements
+///
+/// Synchronous `serde::Deserialize` implementations run on a manually switched fiber stack whose
+/// returned future implements `Send`. Whenever the underlying async reader returns
+/// `Poll::Pending`, the fiber yields and a multithreaded executor may move and resume the
+/// suspended stack on a different OS thread.
+///
+/// Because the compiler cannot check locals held on the synchronous fiber stack across yield
+/// points, custom `serde::Deserialize` implementations **must not** hold `!Send` values (such as
+/// `Rc`, `Cell`-backed thread-affine guards, or mutex guards that must be unlocked on the same
+/// thread) or references into thread-local storage (`thread_local!`) across any read call when
+/// polled on a multithreaded executor. Violating this requirement while moving the future across
+/// threads causes **Undefined Behavior**.
+///
+/// Standard derived `serde::Deserialize` implementations that do not retain `!Send` locals or TLS
+/// references across reads satisfy this requirement. If a custom deserializer relies on
+/// thread-local or `!Send` state across reads, poll the returned future on a single-threaded
+/// executor or `LocalSet` so it never migrates across OS threads.
 ///
 /// # Errors
 ///

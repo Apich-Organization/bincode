@@ -213,3 +213,107 @@ fn test_decode_borrow_str_in_array() {
     .unwrap();
     assert_eq!(strs, ["abc", "def", "ghi"]);
 }
+
+#[test]
+fn test_hash_collections_forged_length_does_not_panic() {
+    use bincode::error::DecodeError;
+    use std::collections::HashMap;
+    use std::collections::HashSet;
+    use std::io::BufReader;
+
+    type Map = HashMap<(u64, u64), u64>;
+    type Set = HashSet<(u64, u64)>;
+
+    // standard()'s u64 varint for usize::MAX and u32::MAX, with no encoded elements.
+    let usize_max_varint = [253, 255, 255, 255, 255, 255, 255, 255, 255];
+    let u32_max_varint = [252, 255, 255, 255, 255];
+    let cfg = bincode::config::standard();
+
+    for input in [&usize_max_varint[..], &u32_max_varint[..]] {
+        assert!(matches!(
+            bincode::borrow_decode_from_slice::<Map, _>(input, cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::borrow_decode_from_slice::<Set, _>(input, cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::decode_from_slice::<Map, _>(input, cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::decode_from_slice::<Set, _>(input, cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+
+        assert!(matches!(
+            bincode::decode_from_std_read::<Map, _, _>(&mut &input[..], cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::decode_from_std_read::<Set, _, _>(&mut &input[..], cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::decode_from_std_read::<Map, _, _>(&mut BufReader::new(input), cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+        assert!(matches!(
+            bincode::decode_from_std_read::<Set, _, _>(&mut BufReader::new(input), cfg),
+            Err(DecodeError::UnexpectedEnd { .. })
+        ));
+    }
+
+    let fixed_cfg = bincode::config::standard().with_fixed_int_encoding();
+    let fixed_usize_max = usize::MAX.to_le_bytes();
+    assert!(matches!(
+        bincode::borrow_decode_from_slice::<Map, _>(&fixed_usize_max, fixed_cfg),
+        Err(DecodeError::UnexpectedEnd { .. })
+    ));
+    assert!(matches!(
+        bincode::borrow_decode_from_slice::<Set, _>(&fixed_usize_max, fixed_cfg),
+        Err(DecodeError::UnexpectedEnd { .. })
+    ));
+    assert!(matches!(
+        bincode::decode_from_slice::<Map, _>(&fixed_usize_max, fixed_cfg),
+        Err(DecodeError::UnexpectedEnd { .. })
+    ));
+    assert!(matches!(
+        bincode::decode_from_slice::<Set, _>(&fixed_usize_max, fixed_cfg),
+        Err(DecodeError::UnexpectedEnd { .. })
+    ));
+}
+
+#[test]
+fn test_large_hash_collections_roundtrip() {
+    use std::collections::HashMap;
+    use std::collections::HashSet;
+
+    let cfg = bincode::config::standard();
+    let map: HashMap<(u64, u64), u64> = (0..2048u64).map(|i| ((i, i + 1), i * 3)).collect();
+    let set: HashSet<(u64, u64)> = (0..2048u64).map(|i| (i, i * 2)).collect();
+
+    let encoded_map = bincode::encode_to_vec(&map, cfg).unwrap();
+    let encoded_set = bincode::encode_to_vec(&set, cfg).unwrap();
+
+    let (decoded_map, map_len): (HashMap<(u64, u64), u64>, usize) =
+        bincode::decode_from_slice(&encoded_map, cfg).unwrap();
+    assert_eq!(map_len, encoded_map.len());
+    assert_eq!(decoded_map, map);
+
+    let (borrowed_map, borrowed_map_len): (HashMap<(u64, u64), u64>, usize) =
+        bincode::borrow_decode_from_slice(&encoded_map, cfg).unwrap();
+    assert_eq!(borrowed_map_len, encoded_map.len());
+    assert_eq!(borrowed_map, map);
+
+    let (decoded_set, set_len): (HashSet<(u64, u64)>, usize) =
+        bincode::decode_from_slice(&encoded_set, cfg).unwrap();
+    assert_eq!(set_len, encoded_set.len());
+    assert_eq!(decoded_set, set);
+
+    let (borrowed_set, borrowed_set_len): (HashSet<(u64, u64)>, usize) =
+        bincode::borrow_decode_from_slice(&encoded_set, cfg).unwrap();
+    assert_eq!(borrowed_set_len, encoded_set.len());
+    assert_eq!(borrowed_set, set);
+}

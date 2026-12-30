@@ -104,6 +104,13 @@ pub trait Reader {
     ) {
     }
 
+    /// Returns the number of remaining readable bytes if known without reading or blocking.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     /// Read a single byte from the reader.
     ///
     /// # Errors
@@ -274,6 +281,11 @@ where
     }
 
     #[inline(always)]
+    fn remaining_bytes(&self) -> Option<usize> {
+        (**self).remaining_bytes()
+    }
+
+    #[inline(always)]
     fn read_u8(&mut self) -> Result<u8, DecodeError> {
         (**self).read_u8()
     }
@@ -411,6 +423,11 @@ impl<'storage> Reader for SliceReader<'storage> {
     ) {
         // SAFETY: caller verified `len <= self.remaining()` via `as_slice_for_unchecked`.
         self.cur = unsafe { self.cur.add(len) };
+    }
+
+    #[inline(always)]
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.remaining())
     }
 
     #[inline(always)]

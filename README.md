@@ -371,6 +371,13 @@ Bincode-Next supports true zero-cost asynchronous decoding using **Unified Fiber
 Async (UFA)**. Synchronous `Decode` traits run on a dedicated lightweight fiber stack,
 avoiding state-machine code generation overhead entirely.
 
+> **Thread-migration requirement:** The future returned by `decode_async*` implements `Send`
+> and may be resumed on a different OS thread whenever the async reader returns
+> `Poll::Pending`. Custom `Decode` / `serde::Deserialize` implementations **must not** hold
+> `!Send` locals or references to `thread_local!` storage across any read call on a
+> multithreaded executor (doing so is **Undefined Behavior**; use a single-threaded executor
+> or `LocalSet` if thread-affine state is required).
+
 ```rust
 use bincode_next::{config, decode_async, encode_to_vec, Decode, Encode};
 

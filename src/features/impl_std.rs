@@ -999,6 +999,25 @@ where
     }
 }
 
+#[inline(always)]
+fn hash_collection_prealloc_cap<Elem, D: Decoder + ?Sized>(
+    len: usize,
+    decoder: &mut D,
+) -> usize {
+    const MAX_SLICE_PREALLOC_BYTES: usize = 1024 * 1024;
+    const MAX_STREAM_PREALLOC_BYTES: usize = 64 * 1024;
+
+    let elem_size = core::mem::size_of::<Elem>();
+    if elem_size == 0 {
+        return 0;
+    }
+
+    match decoder.reader().remaining_bytes() {
+        | Some(rem) => len.min(rem).min(MAX_SLICE_PREALLOC_BYTES / elem_size),
+        | None => len.min(MAX_STREAM_PREALLOC_BYTES / elem_size),
+    }
+}
+
 impl<Context, K, V, S> Decode<Context> for HashMap<K, V, S>
 where
     K: Decode<Context> + Eq + std::hash::Hash,
@@ -1032,8 +1051,11 @@ where
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
-        let hash_builder: S = Default::default();
-        let mut map = Self::with_capacity_and_hasher(len, hash_builder);
+        let cap = hash_collection_prealloc_cap::<(K, V), _>(len, decoder);
+        let mut map = Self::with_hasher(S::default());
+        if cap > 0 {
+            let _ = map.try_reserve(cap);
+        }
         for _ in 0..len {
             decoder.unclaim_bytes_read(core::mem::size_of::<(K, V)>());
             let k = K::decode(decoder)?;
@@ -1084,8 +1106,11 @@ where
         }
         decoder.claim_container_read::<(K, V)>(len)?;
 
-        let hash_builder: S = Default::default();
-        let mut map = Self::with_capacity_and_hasher(len, hash_builder);
+        let cap = hash_collection_prealloc_cap::<(K, V), _>(len, decoder);
+        let mut map = Self::with_hasher(S::default());
+        if cap > 0 {
+            let _ = map.try_reserve(cap);
+        }
         for _ in 0..len {
             decoder.unclaim_bytes_read(core::mem::size_of::<(K, V)>());
             let k = K::borrow_decode(decoder)?;
@@ -1133,8 +1158,11 @@ where
         }
         decoder.claim_container_read::<T>(len)?;
 
-        let hash_builder: S = Default::default();
-        let mut map: Self = Self::with_capacity_and_hasher(len, hash_builder);
+        let cap = hash_collection_prealloc_cap::<T, _>(len, decoder);
+        let mut map = Self::with_hasher(S::default());
+        if cap > 0 {
+            let _ = map.try_reserve(cap);
+        }
         for _ in 0..len {
             decoder.unclaim_bytes_read(core::mem::size_of::<T>());
             let key = T::decode(decoder)?;
@@ -1183,7 +1211,11 @@ where
         }
         decoder.claim_container_read::<T>(len)?;
 
-        let mut map = Self::with_capacity_and_hasher(len, S::default());
+        let cap = hash_collection_prealloc_cap::<T, _>(len, decoder);
+        let mut map = Self::with_hasher(S::default());
+        if cap > 0 {
+            let _ = map.try_reserve(cap);
+        }
         for _ in 0..len {
             decoder.unclaim_bytes_read(core::mem::size_of::<T>());
             let key = T::borrow_decode(decoder)?;
